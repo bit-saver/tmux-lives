@@ -74,6 +74,9 @@ tmux new-session -d -s gone 'sleep 1000'
 tmux new-session -d -s scratch
 sleep 0.5     # let pane_current_command settle before saving
 tmux set-option -g @resurrect-dir $rdir
+# save.sh runs with the real HOME: with any other @resurrect-dir it would write the user's own snapshots.
+set -l rd (command tmux -L $sock show-option -gqv @resurrect-dir)
+test "$rd" = $rdir; or begin; echo "FAIL - @resurrect-dir is [$rd], not the private dir: refusing to save"; cleanup; exit 1; end
 bash ~/.tmux/plugins/tmux-resurrect/scripts/save.sh
 t "save: snapshot written" "yes" (test -e $rdir/last; and echo yes; or echo no)
 t "save: claude pane recorded" "Neuro-X" \
@@ -83,7 +86,7 @@ t "save: claude pane recorded" "Neuro-X" \
 tmux kill-server 2>/dev/null
 sleep 0.5   # brief settle after kill-server before the server socket clears
 
-# ---- Restore via the REAL function: headless, everything returns as shells ----
+# ---- Restore via the REAL function: headless, so most sessions return as shells ----
 # stderr silenced: the kill+restart cycle can emit harmless "server exited"/"no
 # server" races; the assertions below verify the actual restored state.
 __tmux_restore 2>/dev/null
@@ -107,6 +110,8 @@ tmux new-session -d -s Neuro-Y "$shimdir/claude --enable-auto-mode --name Neuro 
 tmux source-file $shimdir/hook.conf
 tmux set-option -g @resurrect-dir $rdir
 sleep 0.5
+set -l rd (command tmux -L $sock show-option -gqv @resurrect-dir)
+test "$rd" = $rdir; or begin; echo "FAIL - @resurrect-dir is [$rd], not the private dir: refusing to save"; cleanup; exit 1; end
 bash ~/.tmux/plugins/tmux-resurrect/scripts/save.sh
 t "save: the claims file lists exactly the claimed session" cli (cat $rdir/tmux-lives-claims 2>/dev/null | string join ',')
 tmux kill-server 2>/dev/null

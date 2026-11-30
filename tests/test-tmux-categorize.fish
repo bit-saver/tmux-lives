@@ -2151,11 +2151,14 @@ cleanup
 set -l csdir /tmp/tcz-claims-$fish_pid
 mkdir -p $csdir
 tmux new-session -d -s claimed1
+tmux new-session -d -s "it's spaced"
 tmux new-session -d -s plain1
 tmux set-option -t '=claimed1:' @tmux_lives_name "Neurotto CLI"
+tmux set-option -t "=it's spaced:" @tmux_lives_name "Spaced"
 fish --no-config $plugindir/functions/tmux-categorize.fish claims-save $csdir/tmux_resurrect_1.txt
-t "claims-save: lists exactly the claimed session" claimed1 (cat $csdir/tmux-lives-claims 2>/dev/null | string join ',')
+t "claims-save: lists exactly the claimed sessions, one name per line" "claimed1,it's spaced" (cat $csdir/tmux-lives-claims 2>/dev/null | string join ',')
 tmux set-option -u -t '=claimed1:' @tmux_lives_name
+tmux set-option -u -t "=it's spaced:" @tmux_lives_name
 fish --no-config $plugindir/functions/tmux-categorize.fish claims-save $csdir/tmux_resurrect_2.txt
 t "claims-save: none claimed -> an empty file, replacing the last" 0 (test -f $csdir/tmux-lives-claims; and wc -c < $csdir/tmux-lives-claims | string trim; or echo missing)
 rm -rf $csdir
