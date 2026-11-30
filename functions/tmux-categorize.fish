@@ -1353,7 +1353,7 @@ function __tcz_landing_sweep --description 'kill landing sessions nobody is atta
     end
 end
 
-function __tcz_claims_save --argument-names save --description 'resurrect post-save-layout hook: write the claimed sessions (@tmux_lives_name set), one per line, to tmux-lives-claims beside <save>, the save file, replacing it (empty when none)'
+function __tcz_claims_save --argument-names save --description 'resurrect post-save-layout hook (set by the fragment): write the claimed sessions (@tmux_lives_name set), one per line, to tmux-lives-claims in the directory of <save>, the save file, replacing the previous list (empty when none)'
     test -n "$save"; or return 1
     __tcz_tmux_load
     for s in $__tcz_tmux_sess_names
@@ -5330,7 +5330,6 @@ function __tcz_main
         case session-close
             __tcz_session_close $argv[2]
         case claims-save
-            # resurrect's post-save-layout hook (the fragment); argv[2] is the save file
             __tcz_claims_save $argv[2]
         case host-kind
             __tcz_host_kind
