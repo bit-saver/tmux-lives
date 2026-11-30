@@ -131,6 +131,7 @@ t "fragment has categorizer path" 1 (string match -q '*/X/cat.fish*' -- "$frag";
 t "fragment has update-environment" 1 (string match -q '*update-environment*LC_TERMINAL*' -- "$frag"; and echo 1; or echo 0)
 t "fragment has commandeer hook" 1 (string match -q '*client-session-changed*' -- "$frag"; and echo 1; or echo 0)
 t "fragment has resurrect plugin" 1 (string match -q '*tmux-plugins/tmux-resurrect*' -- "$frag"; and echo 1; or echo 0)
+t "fragment: each resurrect save runs claims-save" 1 (string split \n -- "$frag" | string match -- "set -g @resurrect-hook-post-save-layout 'fish --no-config /X/cat.fish claims-save'" | count)
 t "fragment status-interval" 1 (string match -q '*status-interval 15*' -- "$frag"; and echo 1; or echo 0)
 # Ported from tmux-sensible, which the user is dropping. It loads via TPM AFTER our
 # fragment, so it silently won every conflict (it was overriding our status-interval 15

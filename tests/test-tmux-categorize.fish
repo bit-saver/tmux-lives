@@ -2145,6 +2145,22 @@ t "new-general: prints a gen-N name"    yes (string match -q 'gen-*' -- "$ng_out
 t "new-general: session actually exists" yes (tmux has-session -t "=$ng_out" 2>/dev/null; and echo yes; or echo no)
 cleanup
 
+# claims-save, through the real dispatcher (resurrect's post-save-layout hook):
+# the sessions carrying @tmux_lives_name, one per line, in tmux-lives-claims
+# beside the save file, which every save replaces.
+set -l csdir /tmp/tcz-claims-$fish_pid
+mkdir -p $csdir
+tmux new-session -d -s claimed1
+tmux new-session -d -s plain1
+tmux set-option -t '=claimed1:' @tmux_lives_name "Neurotto CLI"
+fish --no-config $plugindir/functions/tmux-categorize.fish claims-save $csdir/tmux_resurrect_1.txt
+t "claims-save: lists exactly the claimed session" claimed1 (cat $csdir/tmux-lives-claims 2>/dev/null | string join ',')
+tmux set-option -u -t '=claimed1:' @tmux_lives_name
+fish --no-config $plugindir/functions/tmux-categorize.fish claims-save $csdir/tmux_resurrect_2.txt
+t "claims-save: none claimed -> an empty file, replacing the last" 0 (test -f $csdir/tmux-lives-claims; and wc -c < $csdir/tmux-lives-claims | string trim; or echo missing)
+rm -rf $csdir
+cleanup
+
 # ---------------------------------------------------------------------
 # The shell list must match __tmux_session_is_idle in conf.d/tmux.fish.
 # ---------------------------------------------------------------------

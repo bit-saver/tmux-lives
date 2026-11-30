@@ -74,6 +74,8 @@ function __tmux_lives_render_fragment --description 'Emit the tmux.conf fragment
     set -a f "set -g @resurrect-strategy-nvim 'session'"
     set -a f "set -g @resurrect-strategy-vim  'session'"
     set -a f "set -g @resurrect-capture-pane-contents 'on'"
+    # Each save lists the claimed sessions beside it: a restore leaves those to their app.
+    set -a f "set -g @resurrect-hook-post-save-layout 'fish --no-config $cat claims-save'"
     set -a f "set -g @continuum-save-interval '15'"
     set -a f "set -g status-interval 15"
     # Ported from tmux-sensible so it can be dropped. TPM loads plugins AFTER this

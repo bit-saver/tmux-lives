@@ -1353,6 +1353,16 @@ function __tcz_landing_sweep --description 'kill landing sessions nobody is atta
     end
 end
 
+function __tcz_claims_save --argument-names save --description 'resurrect post-save-layout hook: write the claimed sessions (@tmux_lives_name set), one per line, to tmux-lives-claims beside <save>, the save file, replacing it (empty when none)'
+    test -n "$save"; or return 1
+    __tcz_tmux_load
+    for s in $__tcz_tmux_sess_names
+        set -l claim (__tcz_tmux_sess_name $s)
+        test -n "$claim"; or continue
+        printf '%s\n' $s
+    end > (path dirname -- $save)/tmux-lives-claims
+end
+
 # --- Claude project discovery: idle-project source data for the landing app -
 
 function __tcz_claude_projects_dir --description 'pure: root directory of Claude transcripts (seam tmux_lives_claude_projects_dir, else $HOME/.claude/projects)'
@@ -5319,6 +5329,9 @@ function __tcz_main
             __tcz_landing_evict $argv[2] $argv[3]
         case session-close
             __tcz_session_close $argv[2]
+        case claims-save
+            # resurrect's post-save-layout hook (the fragment); argv[2] is the save file
+            __tcz_claims_save $argv[2]
         case host-kind
             __tcz_host_kind
         case status-format
@@ -5326,7 +5339,7 @@ function __tcz_main
         case status-right-install
             __tcz_status_right_install "$argv[2]"
         case '*'
-            echo "usage: tmux-categorize.fish categorize|tick|overview|menu|open-switcher|theme-picker|modal|modal-menu|scratch|scratch-resize|scratch-orient|scratch-kill|resize-enter|status-pos-toggle|status-vis-toggle|recolor|retitle|claim|ghosts|switch|commandeer|on-attach|slug|new-general|landing-new|landing|pane-died|landing-evict|session-close|host-kind|status-format|status-right-install" >&2
+            echo "usage: tmux-categorize.fish categorize|tick|overview|menu|open-switcher|theme-picker|modal|modal-menu|scratch|scratch-resize|scratch-orient|scratch-kill|resize-enter|status-pos-toggle|status-vis-toggle|recolor|retitle|claim|ghosts|switch|commandeer|on-attach|slug|new-general|landing-new|landing|pane-died|landing-evict|session-close|claims-save|host-kind|status-format|status-right-install" >&2
             return 1
     end
 end
