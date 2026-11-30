@@ -9,8 +9,6 @@ coexistence, and a generated OKLCH theme engine for the status bar and tab colou
 
 ## ⚠ This file is pruned, not append-only
 
-This file was 231 KB on 2026-09-02 because each cycle appended a narrative and none was removed.
-
 **When you write here, you also prune here.** Before adding a cycle narrative, delete the narrative it
 supersedes. A paragraph describing an engine that no longer exists in the codebase is not history worth
 carrying — it is a live-looking claim about dead code. The pre-prune text and the deep war stories: "Where
@@ -122,7 +120,7 @@ for t in tests/test-*.fish; fish $t; end          # then again with: fish --no-c
   reports it was backgrounded, abandon it and re-run in the foreground.
 - **Never** wrap the suite in a shell `timeout` — it truncates with no trailer and reads as a false clean.
 - Capture failures with `grep -E '^FAIL'`, **never `tail -1`** — that hides which assertion fired.
-- Current: **9/9 `ALL PASS` in both modes.** `test-tmux-install.fish` reports **962 plain / 961 `--no-config`**
+- Current: **9/9 `ALL PASS` in both modes.** `test-tmux-install.fish` reports **963 plain / 962 `--no-config`**
   on every host. **The 1-count delta between modes is BY DESIGN** (one isolation assertion gated on plain
   fish) — do not "fix" it.
 - `test-tmux-categorize.fish` and `test-tmux-auto.fish` print `ALL PASS` with **no count** — judge by the
@@ -186,7 +184,9 @@ call site (not inside `__tcz_new_general`'s other, real-cwd caller) — reached 
 
 Restored claude breadcrumbs **are stamped** (`@tmux_auto_name`) — unstamped, a name froze at save time
 while its pane moved on. The breadcrumb branch still `continue`s past the idle-kill; that half is
-load-bearing.
+load-bearing. **A claimed session is never revived** (resurrect drops options, so a copy loses its
+claim): the fragment's `@resurrect-hook-post-save-layout` runs `claims-save`, listing claimed sessions
+in `tmux-lives-claims` beside each save; dispose kills a listed one with no client.
 
 Duplicate displays get a **bracketed ordinal** — `Sonos [1]` / `Sonos [2]` (a bare trailing number reads
 as an iteration count), every member numbered, ordered by **sorted session name**.
@@ -407,8 +407,7 @@ doesn't rescue a feature whose cost is felt unasked. See `[[config_vs_adoption]]
 ## macOS
 
 Runtime-only persistence (no launchd units; continuum autosave + first-access restore), `/proc`→`ps`
-detection, bare cold-start on first attach. Install: `fisher install bit-saver/tmux-lives` then
-`tmux-lives setup install`.
+detection, bare cold-start on first attach.
 
 **`pgrep` is the expensive primitive on macOS and `ps` the cheap one — the Linux intuition inverts.**
 `/usr/bin/pgrep` delegates to the `sysmond` **root daemon**, walking every process *and thread* per call,
@@ -513,7 +512,7 @@ match (it left the bar's ✦ empty on every macwork session).
 
 ## Landing session
 
-Spec: `docs/superpowers/specs/2026-09-26-landing-session-design.md` (vault `Tmux-lives/Landing Session - Design`).
+Spec: `docs/superpowers/specs/2026-09-26-landing-session-design.md`.
 Every automatic entry (login, outside-tmux `picker`, new ShellFish tab) and every closing tab lands on a
 per-tab `_landing-N` chooser (`claude`: live sessions, a box per directory; then `general`).
 
@@ -566,10 +565,11 @@ per-tab `_landing-N` chooser (`claude`: live sessions, a box per directory; then
 
 ---
 
-## Current state — 2026-11-05
+## Current state — 2026-11-30
 
-**Chooser v3.1 (merged `9fd64a5`) and its top line (merged `b7682fd`) await `fisher update` on
-both machines;** then the workspace-TUI sidebar. Mockups `06`–`19`; generators in `artifacts/mockgen/chooser-v3/`.
+**Restore drops app sessions (neurotto-cli spec, Part 4) built, awaiting merge and `fisher update`;**
+chooser v3.1 and its top line are live on rocket (macwork unverified). Then the workspace-TUI sidebar;
+mockups `06`–`19` in `artifacts/mockgen/chooser-v3/`.
 
 ### Theme work — ON HOLD, direction changed 2026-09-21/22
 
@@ -605,7 +605,6 @@ See `[[mono-first-not-radical]]`, `[[mockups-must-render-the-real-thing]]`.
 
 - **`docs/history/2026-09-02-claude-md-full-archive.md`** — the verbatim 231 KB `CLAUDE.md` as it stood
   before this prune. History, not guidance.
-- **git** — `git log --diff-filter=D -- <path>` finds the commit that removed any deleted doc.
 - **The memory store** (`~/.claude/projects/-home-bitsaver-workspace-tmux-lives/memory/`), indexed by
   `MEMORY.md` — the durable knowledge layer; **prefer adding depth there over growing this file.**
 - **claude-mem:** history through **2026-06-17** is labelled `fish` (this project was extracted from

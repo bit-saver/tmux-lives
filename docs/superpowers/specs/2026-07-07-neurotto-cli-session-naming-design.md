@@ -1,7 +1,7 @@
 # Design — "Neurotto CLI" session identity (`@tmux_lives_name` display override)
 
 **Date:** 2026-07-07
-**Status:** Parts 1–3 shipped (2026-07). **Part 4** (an app's session is not revived by a restore) designed 2026-11-30, not built.
+**Status:** Parts 1–3 shipped (2026-07). **Part 4** (an app's session is not revived by a restore) designed 2026-11-30, built on branch `feat/restore-drops-app-sessions`, awaiting merge and `fisher update`.
 **Repos:** tmux-lives (`functions/tmux-categorize.fish`, the popup switcher) + neurotto (`x/cli.sh` and its sibling scripts)
 **Relates to:** the ShellFish tab title (feature a, shipped 2026-07-06) — the title will consume the same display name.
 
@@ -56,7 +56,7 @@ A general safety net (protects any app, not just neurotto): when `__tcz_snapshot
 
 **Design.** A claim (`@tmux_lives_name`) marks a session an app owns and recreates; a restore cannot restart the app, so it never revives the session:
 
-- **Save:** the fragment sets `@resurrect-hook-post-save-layout` to the categorizer verb `claims-save`. Resurrect passes the save file's path; the verb writes the names of the sessions that carry `@tmux_lives_name`, one per line, to `tmux-lives-claims` in that file's directory, replacing it on every save (an empty file when nothing is claimed).
+- **Save:** the fragment sets `@resurrect-hook-post-save-layout` to the categorizer verb `claims-save`. Resurrect passes the save file's path; the verb writes the names of the sessions that carry `@tmux_lives_name`, one per line, to `tmux-lives-claims` in that file's directory, replacing it on every save (an empty file when nothing is claimed). The hook option holds one command, so a user who sets their own later (e.g. in `~/.tmux-lives.conf`) silently replaces `claims-save`.
 - **Restore:** `__tmux_dispose_restored` reads `tmux-lives-claims` from the resurrect directory and kills each listed session that has no client, before the breadcrumb and idle checks — as it already does for a restored landing session. A missing file changes nothing.
 - **Result:** one "Neurotto CLI" at a time — the 2-pane window `cli` builds (the log on top, the CLI prompt below). After a reboot there is none until `cli` runs, which creates it. No neurotto change.
 - A session claimed by hand is treated the same (not revived): today only apps set the claim.
