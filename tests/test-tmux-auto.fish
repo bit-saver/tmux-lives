@@ -341,8 +341,8 @@ t "tmuxauto on removes sentinel"  "no"  (test -e $tmux_auto_sentinel; and echo y
 rm -f $tmux_auto_sentinel
 
 # ---------------------------------------------------------------------
-# Restore disposal: save-time-claude sessions are kept as UNSTAMPED breadcrumb
-# shells; other live-idle restores are killed; live work is kept AND stamped.
+# Restore disposal: save-time-claude sessions are kept as breadcrumb shells and
+# live work is kept, both stamped; other live-idle restores are killed.
 # ---------------------------------------------------------------------
 cleanup
 set -g rdir_d /tmp/test-rdird-$fish_pid
@@ -388,6 +388,41 @@ t "M-2: dispose keeps a landing session with a client on it, purges the clientle
 for p in $m2pids; kill $p 2>/dev/null; end
 set -e tmux_resurrect_dir
 rm -rf $TMUX_LIVES_TEST_UVARS/rdir-m2
+cleanup
+
+# A session listed in tmux-lives-claims (an app's, at the last save) is killed
+# ahead of the breadcrumb and idle checks unless a client is on it; a kept one
+# stays unstamped, so it keeps the name its app looks for.
+set -gx tmux_resurrect_dir $TMUX_LIVES_TEST_UVARS/rdir-claims
+mkdir -p $tmux_resurrect_dir
+printf 'pane\tcrumbC\t0\t1\t:*\t0\t✳ Crumb\t:/home/bitsaver\t1\tclaude\t:claude --name Crumb\n' > $tmux_resurrect_dir/last
+printf 'cli\napp\n' > $tmux_resurrect_dir/tmux-lives-claims
+tmux new-session -d -s cli 'sleep 1000'
+tmux new-session -d -s app 'sleep 1000'
+tmux new-session -d -s liveC 'sleep 1000'
+tmux new-session -d -s crumbC
+sleep 30 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =app" /dev/null >/dev/null 2>&1 &
+set -l clpids (jobs -p)
+set -l clatt 0
+for i in (seq 25)
+    set -l c (command tmux -L $sock list-clients -t =app 2>/dev/null)
+    test -n "$c"; and set clatt 1; and break
+    sleep 0.2
+end
+__tmux_dispose_restored
+set -l clleft (tmux list-sessions -F '#{session_name}' 2>/dev/null | sort | string join ',')
+t "claims: dispose kills a listed clientless session, keeps a listed one with a client, live work and a breadcrumb" "1 app,crumbC,liveC" "$clatt $clleft"
+t "claims: the kept listed session stays unstamped" "" (tmux show-option -qv -t '=app:' @tmux_auto_name)
+# No claims file: nothing is listed, and dispose prints nothing. A subprocess,
+# because fish writes a failed `<` redirect's warning to its own stderr.
+rm $tmux_resurrect_dir/tmux-lives-claims
+tmux new-session -d -s cli 'sleep 1000'
+set -l clerr (fish --no-config -c "source $plugindir/conf.d/tmux.fish; __tmux_dispose_restored" 2>&1 >/dev/null)
+set -l clkept (tmux list-sessions -F '#{session_name}' 2>/dev/null | string match cli)
+t "claims: with no claims file, a live session it listed before is kept and nothing is printed (non-regression)" "cli|" "$clkept|$clerr"
+for p in $clpids; kill $p 2>/dev/null; end
+set -e tmux_resurrect_dir
+rm -rf $TMUX_LIVES_TEST_UVARS/rdir-claims
 cleanup
 
 # ---------------------------------------------------------------------

@@ -4,10 +4,10 @@
 # tmux_resurrect_dir points at a temp save dir. Never touches the real tmux server.
 #
 # Disposal contract (2026-06-12, post-incident; amended 2026-08-30): login
-# restore is HEADLESS, so resurrect never relaunches anything — every session
-# returns as bare shells. The SAVE FILE therefore decides: save-time-claude
-# sessions are KEPT as breadcrumb shells (cwd preserved, resume with
-# `claude -r`); everything else live-idle is killed.
+# restore is HEADLESS and resurrect relaunches only the programs on its list
+# (tail, less, vim, ...), so most sessions return as bare shells. The SAVE FILE
+# therefore decides: save-time-claude sessions are KEPT as breadcrumb shells
+# (cwd preserved, resume with `claude -r`); everything else live-idle is killed.
 #
 # Those breadcrumbs are now STAMPED like every other kept session. They used to
 # be left unstamped so the ownership guard would freeze their name, which under
@@ -52,6 +52,7 @@ set -gx TMUX_AUTO 0                    # keep the startup trigger dormant on sou
 set -gx tmux_categorize_script $plugindir/functions/tmux-categorize.fish
 
 source $plugindir/conf.d/tmux.fish
+source $plugindir/conf.d/tmux-lives-install.fish
 
 function t --description 'assert: t <desc> <expected> <actual>'
     if test "$argv[2]" = "$argv[3]"
@@ -92,6 +93,27 @@ t "restore: breadcrumb is a bare shell" "yes" \
     (tmux list-panes -t Neuro-X -F '#{pane_current_command}' 2>/dev/null | string match -qr '^(fish|bash|sh|zsh|dash)$'; and echo yes; or echo no)
 t "restore: breadcrumb is STAMPED, so pane-cwd naming can track it" "Neuro-X" \
     (tmux show-option -qv -t Neuro-X @tmux_auto_name 2>/dev/null)
+
+# ---- A claimed session is not revived ----
+# The fragment's own hook line, rendered for real, makes each save list the
+# claimed sessions. cli runs claude so that, unclaimed, the save file would
+# keep it as a breadcrumb: the claim alone must remove it.
+tmux kill-server 2>/dev/null
+sleep 0.5
+__tmux_lives_render_fragment $tmux_categorize_script | string match -- '*@resurrect-hook-post-save-layout*' > $shimdir/hook.conf
+tmux new-session -d -s cli "$shimdir/claude --enable-auto-mode --name cli"
+tmux set-option -t '=cli:' @tmux_lives_name 'Neurotto CLI'
+tmux new-session -d -s Neuro-Y "$shimdir/claude --enable-auto-mode --name Neuro Y"
+tmux source-file $shimdir/hook.conf
+tmux set-option -g @resurrect-dir $rdir
+sleep 0.5
+bash ~/.tmux/plugins/tmux-resurrect/scripts/save.sh
+t "save: the claims file lists exactly the claimed session" cli (cat $rdir/tmux-lives-claims 2>/dev/null | string join ',')
+tmux kill-server 2>/dev/null
+sleep 0.5
+__tmux_restore 2>/dev/null
+t "restore: a claimed session is not revived; an unclaimed breadcrumb is" Neuro-Y \
+    (tmux list-sessions -F '#{session_name}' 2>/dev/null | sort | string join ',')
 
 cleanup
 if test $FAIL -eq 0
