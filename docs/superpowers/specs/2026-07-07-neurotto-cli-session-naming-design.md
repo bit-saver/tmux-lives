@@ -1,7 +1,7 @@
 # Design — "Neurotto CLI" session identity (`@tmux_lives_name` display override)
 
 **Date:** 2026-07-07
-**Status:** Designed (approved in brainstorming → writing-plans next)
+**Status:** Parts 1–3 shipped (2026-07). **Part 4** (an app's session is not revived by a restore) designed 2026-11-30, not built.
 **Repos:** tmux-lives (`functions/tmux-categorize.fish`, the popup switcher) + neurotto (`x/cli.sh` and its sibling scripts)
 **Relates to:** the ShellFish tab title (feature a, shipped 2026-07-06) — the title will consume the same display name.
 
@@ -49,6 +49,20 @@ A general safety net (protects any app, not just neurotto): when `__tcz_snapshot
 - **Create-or-switch:** on `cli`, if session `cli` exists → attach (from shell) or `switch-client -t "=cli"` (from inside tmux); else create it (server + 2-pane window) then attach/switch. So both entry paths converge on the same session; running it from inside tmux switches you to it rather than hijacking your session.
 - **Display name:** immediately set `tmux set-option -t "=cli" @tmux_lives_name "Neurotto CLI"`. tmux-lives then shows "Neurotto CLI" in the switcher + tab title; neurotto keeps targeting `cli`.
 - **Script updates:** the sibling scripts that reference `neurotto_cli_session` (and the malformed `:neurotto_cli_window` probe in `src/cli/index.ts`) retarget the `cli` slug via `-t "=cli"`. The internal window name (`neurotto_cli_window`, used by `kill.sh`/`resize.sh` pattern-matches) can stay as-is (it's an internal marker, not user-visible) to minimize churn.
+
+### Part 4 — tmux-lives: a restore never revives an app's session (2026-11-30)
+
+**Why.** tmux-resurrect saves the `cli` session and restores it after a reboot, but it cannot restore session options, so the copy loses its "Neurotto CLI" claim. `__tmux_dispose_restored` keeps it (resurrect relaunches its log `tail`, so it is not idle) and stamps it, the categorizer renames it for its project, and it shows as `neurotto [N]`. The next `cli` finds no `cli` session and makes a fresh one. The copies compound: after the 2026-11-29 reboot there were three (each window still named `neurotto_cli_window`, a `tail` on top and a bare shell below — the CLI prompt itself is never relaunched).
+
+**Design.** A claim (`@tmux_lives_name`) marks a session an app owns and recreates; a restore cannot restart the app, so it never revives the session:
+
+- **Save:** the fragment sets `@resurrect-hook-post-save-layout` to the categorizer verb `claims-save`. Resurrect passes the save file's path; the verb writes the names of the sessions that carry `@tmux_lives_name`, one per line, to `tmux-lives-claims` in that file's directory, replacing it on every save (an empty file when nothing is claimed).
+- **Restore:** `__tmux_dispose_restored` reads `tmux-lives-claims` from the resurrect directory and kills each listed session that has no client, before the breadcrumb and idle checks — as it already does for a restored landing session. A missing file changes nothing.
+- **Result:** one "Neurotto CLI" at a time — the 2-pane window `cli` builds (the log on top, the CLI prompt below). After a reboot there is none until `cli` runs, which creates it. No neurotto change.
+- A session claimed by hand is treated the same (not revived): today only apps set the claim.
+- Copies made before this ships carry no claim, so the fix cannot recognize them; they are closed once by hand (`x` on the landing page).
+
+**Testing.** The verb against a fixture server with one claimed and one unclaimed session (the file lists exactly the claimed one; an empty file when none); the fragment carries the hook line with the categorizer path; dispose with a claims file kills the listed clientless session and keeps a listed session with a client, an unlisted live session and a breadcrumb; dispose with no claims file behaves as before.
 
 ## Where things live
 
