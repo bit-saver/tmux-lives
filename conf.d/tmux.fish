@@ -97,14 +97,15 @@ function __tmux_saved_claude_sessions --argument-names save --description 'Echo 
 end
 
 function __tmux_dispose_restored --description 'Post-restore: keep and stamp claude breadcrumbs + live work; kill the idle rest; purge any clientless landing or claimed session'
-    # Login restore is HEADLESS: resurrect relaunches only the programs on its
-    # list (tail, less, vim, ...), so most sessions return as bare shells and the
-    # SAVE FILE decides what was worth keeping.
+    # Login restore is headless, and resurrect relaunches only the programs on
+    # its list (tail, less, vim, ...), so most sessions return as bare shells and
+    # the SAVE FILE decides what was worth keeping.
     set -l dir (__tmux_resurrect_dir)
     set -l crumbs (__tmux_saved_claude_sessions $dir/last)
     # Sessions an app had claimed (@tmux_lives_name) at the last save, listed by claims-save.
     set -l claims
-    test -e $dir/tmux-lives-claims; and set claims (string split -n \n < $dir/tmux-lives-claims)
+    set -l claimsfile $dir/tmux-lives-claims
+    test -e $claimsfile; and set claims (string split -n \n < $claimsfile)
     for row in (tmux list-sessions -F '#{session_attached} #{session_name}' 2>/dev/null)
         set -l f (string split -m 1 ' ' -- $row)
         set -l att $f[1]; set -l s $f[2]
@@ -114,8 +115,8 @@ function __tmux_dispose_restored --description 'Post-restore: keep and stamp cla
         # (hence any breadcrumb stamp) are never restored. A claimed session
         # is its app's to recreate, and a restore cannot restart the app.
         # Kill either before the crumb check, whatever the save file says
-        # about it -- unless a client is on it: that one is a login's, made
-        # during the restore.
+        # about it -- unless a client is on it: a login or its app got there
+        # first, during the restore.
         if __tmux_is_landing "$s"; or contains -- $s $claims
             test "$att" = 0; and tmux kill-session -t "=$s" 2>/dev/null
             continue

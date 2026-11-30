@@ -392,13 +392,16 @@ cleanup
 
 # A session listed in tmux-lives-claims (an app's, at the last save) is killed
 # ahead of the breadcrumb and idle checks unless a client is on it; a kept one
-# stays unstamped, so it keeps the name its app looks for.
+# stays unstamped, so it keeps the name its app looks for. A name is listed only
+# when it equals a line: cli-2 and ap, which share text with cli and app, live.
 set -gx tmux_resurrect_dir $TMUX_LIVES_TEST_UVARS/rdir-claims
 mkdir -p $tmux_resurrect_dir
 printf 'pane\tcrumbC\t0\t1\t:*\t0\t✳ Crumb\t:/home/bitsaver\t1\tclaude\t:claude --name Crumb\n' > $tmux_resurrect_dir/last
 printf 'cli\napp\n' > $tmux_resurrect_dir/tmux-lives-claims
 tmux new-session -d -s cli 'sleep 1000'
 tmux new-session -d -s app 'sleep 1000'
+tmux new-session -d -s cli-2 'sleep 1000'
+tmux new-session -d -s ap 'sleep 1000'
 tmux new-session -d -s liveC 'sleep 1000'
 tmux new-session -d -s crumbC
 sleep 30 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =app" /dev/null >/dev/null 2>&1 &
@@ -411,8 +414,10 @@ for i in (seq 25)
 end
 __tmux_dispose_restored
 set -l clleft (tmux list-sessions -F '#{session_name}' 2>/dev/null | sort | string join ',')
-t "claims: dispose kills a listed clientless session, keeps a listed one with a client, live work and a breadcrumb" "1 app,crumbC,liveC" "$clatt $clleft"
-t "claims: the kept listed session stays unstamped" "" (tmux show-option -qv -t '=app:' @tmux_auto_name)
+t "claims: dispose kills a listed clientless session, keeps a listed one with a client, live work, a breadcrumb and unlisted names that only share text with a listed one" "1 ap,app,cli-2,crumbC,liveC" "$clatt $clleft"
+set -l clhas (tmux has-session -t =app 2>/dev/null; and echo yes; or echo no)
+set -l clstamp (tmux show-option -qv -t '=app:' @tmux_auto_name 2>/dev/null)
+t "claims: the kept listed session stays unstamped" "yes|" "$clhas|$clstamp"
 # No claims file: nothing is listed, and dispose prints nothing. A subprocess,
 # because fish writes a failed `<` redirect's warning to its own stderr.
 rm $tmux_resurrect_dir/tmux-lives-claims
