@@ -567,7 +567,7 @@ per-tab `_landing-N` chooser (`claude`: live sessions, a box per directory; then
 
 ## Current state — 2026-11-30
 
-**Restore drops app sessions (neurotto-cli spec, Part 4) built, awaiting merge and `fisher update`;**
+**Restore drops app sessions (neurotto-cli spec, Part 4) merged `6aeb29e`, awaiting `fisher update`;**
 chooser v3.1 and its top line are live on rocket (macwork unverified). Then the workspace-TUI sidebar;
 mockups `06`–`19` in `artifacts/mockgen/chooser-v3/`.
 

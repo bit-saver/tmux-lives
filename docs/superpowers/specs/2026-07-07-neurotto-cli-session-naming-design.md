@@ -1,7 +1,7 @@
 # Design — "Neurotto CLI" session identity (`@tmux_lives_name` display override)
 
 **Date:** 2026-07-07
-**Status:** Parts 1–3 shipped (2026-07). **Part 4** (an app's session is not revived by a restore) designed 2026-11-30, built on branch `feat/restore-drops-app-sessions`, awaiting merge and `fisher update`.
+**Status:** Parts 1–3 shipped (2026-07). **Part 4** (an app's session is not revived by a restore) designed 2026-11-30, merged to `main` at `6aeb29e`, awaiting `fisher update`.
 **Repos:** tmux-lives (`functions/tmux-categorize.fish`, the popup switcher) + neurotto (`x/cli.sh` and its sibling scripts)
 **Relates to:** the ShellFish tab title (feature a, shipped 2026-07-06) — the title will consume the same display name.
 
@@ -48,7 +48,7 @@ A general safety net (protects any app, not just neurotto): when `__tcz_snapshot
 - **Slug:** the dedicated session is named **`cli`** (replacing `neurotto_cli_session` as the stable target slug). The `cli` command is unchanged.
 - **Create-or-switch:** on `cli`, if session `cli` exists → attach (from shell) or `switch-client -t "=cli"` (from inside tmux); else create it (server + 2-pane window) then attach/switch. So both entry paths converge on the same session; running it from inside tmux switches you to it rather than hijacking your session.
 - **Display name:** immediately set `tmux set-option -t "=cli:" @tmux_lives_name "Neurotto CLI"` (tmux 3.3a rejects `=cli` for option commands, and a bare `-t cli` can resolve to a window in the caller's session, so the claim can land on the wrong session). tmux-lives then shows "Neurotto CLI" in the switcher + tab title; neurotto keeps targeting `cli`.
-- **Script updates:** the sibling scripts that reference `neurotto_cli_session` (and the malformed `:neurotto_cli_window` probe in `src/cli/index.ts`) retarget the `cli` slug via `-t "=cli"`. The internal window name (`neurotto_cli_window`, used by `kill.sh`/`resize.sh` pattern-matches) can stay as-is (it's an internal marker, not user-visible) to minimize churn.
+- **Script updates:** the sibling scripts that reference `neurotto_cli_session` (and the malformed `:neurotto_cli_window` probe in `src/cli/index.ts`) retarget the `cli` slug via `-t "=cli"` for session commands and `-t "=cli:"` for option, window and pane commands. The internal window name (`neurotto_cli_window`, used by `kill.sh`/`resize.sh` pattern-matches) can stay as-is (it's an internal marker, not user-visible) to minimize churn.
 
 ### Part 4 — tmux-lives: a restore never revives an app's session (2026-11-30)
 
