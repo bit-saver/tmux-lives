@@ -116,8 +116,9 @@ Gate:
 for t in tests/test-*.fish; fish $t; end          # then again with: fish --no-config $t
 ```
 
-- Run **each mode as its own foreground Bash call** with an explicit `timeout: 600000`. If a call
-  reports it was backgrounded, abandon it and re-run in the foreground.
+- Run **each mode as its own foreground Bash call** with an explicit `timeout: 600000`. The harness still
+  backgrounds a call at ~180 s: send a long suite to a log, start nothing else, wait for its completion
+  notice, grep the log. Re-running repeats the backgrounding; killing a run leaks its test servers.
 - **Never** wrap the suite in a shell `timeout` — it truncates with no trailer and reads as a false clean.
 - Capture failures with `grep -E '^FAIL'`, **never `tail -1`** — that hides which assertion fired.
 - Current: **9/9 `ALL PASS` in both modes.** `test-tmux-install.fish` reports **963 plain / 962 `--no-config`**
@@ -565,27 +566,26 @@ per-tab `_landing-N` chooser (`claude`: live sessions, a box per directory; then
 
 ---
 
-## Current state — 2026-11-30
+## Current state — 2026-12-01
 
-**Restore drops app sessions (neurotto-cli spec, Part 4) merged `6aeb29e`, awaiting `fisher update`;**
-chooser v3.1 and its top line are live on rocket (macwork unverified). Then the workspace-TUI sidebar;
-mockups `06`–`19` in `artifacts/mockgen/chooser-v3/`.
+Everything through the autostart fixes (`92d18fc`) is live on rocket. **Next: the approved landing build**
+— typed-prompt discovery, `x` hides an idle project, a killed-session notice, orange claude boxes
+(`[[landing-session]]`). Then the workspace-TUI sidebar; mockups `06`–`19` in `artifacts/mockgen/chooser-v3/`.
 
-### Theme work — ON HOLD, direction changed 2026-09-21/22
+**Autostart needs a terminal and skips VS Code** (`__tmux_should_autostart`: `isatty` stdin+stdout, not
+`TERM_PROGRAM=vscode`, not `VSCODE_RESOLVING_ENVIRONMENT`): VS Code Remote-SSH's environment probe is an
+interactive login fish, and exec'ing tmux there broke its Open Folder.
 
-Non-mono schemes rejected (above); colour decisions are Claude's. Target:
-the seed used **verbatim** as one colour + its shades + greys, HSB-style seed controls, maybe a second
-colour later (v6 ignores seed chroma; seed lightness only shifts the ramp window). Prototype
-`artifacts/mockgen/v7proto.py` (gitignored, rocket only). On `05-seed-plus-grey.html` (2026-10-01): "not
-excited for most, a couple look good" — which ones: open.
-See `[[mono-first-not-radical]]`, `[[mockups-must-render-the-real-thing]]`.
+### Theme work — ON HOLD since 2026-09-21/22
+
+Target: the seed **verbatim** + its shades + greys (colour calls are Claude's); prototype
+`artifacts/mockgen/v7proto.py`. Details and the open v7 question: `[[mono-first-not-radical]]`.
 
 ### Shipped — the rules they left behind
 
 - **Legibility floors** — text 0.40 · active 0.32 · windows 0.26 · sep 0.15 · ✦ 0.15 against `bar`, in
   `__tmux_lives_theme_floor_role` (swap, then nudge; roles lock). ⚠ Do NOT prefer the dark nudge; the
   chroma cost is ACCEPTED — `[[three_bounds_palette_rule]]`.
-- **Mono-only** — `M` → `__tmux_lives_theme_mono_grid` (36 rows); triples are read out of the catalog.
 - **Titles** — OSC **0** to every attached client; colour escapes stay terminal-gated
   (`[[iterm2_tab_titles]]`, `[[tmux_attach_hook_order]]`). A correct bar proves nothing about the title.
 
@@ -595,7 +595,7 @@ See `[[mono-first-not-radical]]`, `[[mockups-must-render-the-real-thing]]`.
   pane redrawn under the popup. An idle picker repaints after a resize only on the next key.
 - **iTerm2 real host** — wanted (`OSC 1337 RemoteHost`), deferred 2026-10-01.
 - **Login hardening pending:** a landing session that vanishes before the attach `exec` ends the SSH login
-  (`has-session` guard).
+  (`has-session` guard). Related: the login `exec`s tmux, so detach ends SSH — the user said skip (12-01).
 - `close`'s help row still says "and exit" (a test pins it); with landing on the tab lands instead.
 - README's `--polarity`/`--range` retired-settings line — unverified.
 
@@ -607,6 +607,4 @@ See `[[mono-first-not-radical]]`, `[[mockups-must-render-the-real-thing]]`.
   before this prune. History, not guidance.
 - **The memory store** (`~/.claude/projects/-home-bitsaver-workspace-tmux-lives/memory/`), indexed by
   `MEMORY.md` — the durable knowledge layer; **prefer adding depth there over growing this file.**
-- **claude-mem:** history through **2026-06-17** is labelled `fish` (this project was extracted from
-  `~/.config/fish`), not `tmux-lives` — query `project: "fish"` too (terms: tmux, auto-tmux, categorize,
-  shellfish, resurrect).
+- **claude-mem:** history through **2026-06-17** is labelled `fish` — query `project: "fish"` too.
