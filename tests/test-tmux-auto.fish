@@ -320,15 +320,28 @@ set -e TMUX_AUTO
 # ---------------------------------------------------------------------
 # Context gate
 # ---------------------------------------------------------------------
-set -e SSH_CONNECTION
-set -e TMUX
-t "should_autostart: no SSH -> false"      "1" (__tmux_should_autostart; echo $status)
-set -gx SSH_CONNECTION "1.2.3.4 5 6.7.8.9 22"
-set -gx TMUX /tmp/fake,1,0
-t "should_autostart: inside tmux -> false" "1" (__tmux_should_autostart; echo $status)
-set -e TMUX
-t "should_autostart: ssh+enabled -> true"  "0" (__tmux_should_autostart; echo $status)
-set -e SSH_CONNECTION
+# The gate reads stdin and stdout, so each case runs in a child fish whose
+# terminal-ness is chosen: both (a pty), stdin or stdout only, or neither.
+function __tac_gate --argument-names tty --description '__tac_gate <which of stdin/stdout is a tty: both|stdin|stdout|none> [VAR=value...]: print __tmux_should_autostart'"'"'s status as a child fish sees it, started with those variables and every other gate input (SSH, TMUX, TMUX_AUTO) unset'
+    set -l child "fish --no-config -c 'source $plugindir/conf.d/tmux.fish; __tmux_should_autostart; echo GATE=\$status'"
+    set -l e env -u SSH_CONNECTION -u TMUX -u TMUX_PANE -u TMUX_AUTO TERM=dumb tmux_auto_sentinel=$TMUX_LIVES_TEST_UVARS/no-sentinel $argv[2..]
+    switch $tty
+        case both;   $e script -qec "$child" /dev/null </dev/null
+        case stdin;  $e script -qec "$child | cat" /dev/null </dev/null
+        case stdout; $e script -qec "$child </dev/null" /dev/null </dev/null
+        case none;   $e sh -c "$child </dev/null | cat"
+    end | tr -d '\r' | string match -rg 'GATE=(\d)'
+end
+set -l ssh "SSH_CONNECTION=1.2.3.4 5 6.7.8.9 22"
+t "should_autostart: no SSH -> false"      "1" (__tac_gate both)
+t "should_autostart: inside tmux -> false" "1" (__tac_gate both $ssh TMUX=/tmp/fake,1,0)
+t "should_autostart: ssh+enabled+terminal -> true" "0" (__tac_gate both $ssh)
+# No terminal, as in VS Code's shell-environment probe: exec'ing tmux there
+# fails and the shell exits 1.
+t "should_autostart: stdin not a tty -> false"  "1" (__tac_gate stdout $ssh)
+t "should_autostart: stdout not a tty -> false" "1" (__tac_gate stdin $ssh)
+t "should_autostart: no terminal at all -> false" "1" (__tac_gate none $ssh)
+functions -e __tac_gate
 
 # ---------------------------------------------------------------------
 # tmuxauto on/off/status
@@ -1019,6 +1032,22 @@ set -l p_nofrag (__tac_exec on $ex_cat name __tmux_lives_picker)
 t "M-3: picker outside tmux (landing on, no fragment): the legacy path" 1 (string match -q -- "-u|attach-session|-d|-t|=gen-4|;|*" "$p_nofrag"; and echo 1; or echo 0)
 t "M-3: picker outside tmux (landing on, no fragment): nothing landing was touched" no (__tac_exec_log_landing)
 set -g __tac_frag $tmux_lives_fragment_file
+
+# VS Code resolves the shell environment with an interactive login shell, a
+# command and no terminal. It must reach its command, not exec a tmux attach
+# that cannot work without one and exit 1. The landing session exists so the
+# attach fails only for want of a terminal.
+set -g ex_probe $ex_root/probe
+mkdir -p $ex_probe/fish/conf.d $ex_probe/data
+printf 'source %s/conf.d/tmux.fish\n' $plugindir > $ex_probe/fish/conf.d/tl.fish
+cleanup
+tmux new-session -d -s _landing-7
+set -l vs_probe (env -u TMUX -u TMUX_PANE -u TMUX_AUTO SSH_CONNECTION='10.0.0.1 1 10.0.0.2 22' VSCODE_RESOLVING_ENVIRONMENT=1 \
+    XDG_CONFIG_HOME=$ex_probe XDG_DATA_HOME=$ex_probe/data tmux_auto_sentinel=$ex_root/no-sentinel \
+    tmux_categorize_script=$ex_cat TL_STUB_MODE=name tmux_lives_fragment_file=$__tac_frag \
+    fish -i -l -c 'echo ENVOK' </dev/null 2>/dev/null; echo rc=$status)
+t "autostart: a login shell with a command and no terminal runs the command" "ENVOK rc=0" "$vs_probe"
+cleanup
 functions -e __tac_exec __tac_exec_log_landing
 
 # ---------------------------------------------------------------------
