@@ -184,11 +184,14 @@ function __tmux_auto_enabled --description 'False if auto-tmux is disabled via s
 end
 
 # ---- context gate ----
-function __tmux_should_autostart --description 'True when an SSH login with a terminal should auto-attach tmux'
+function __tmux_should_autostart --description 'True when an SSH login with a terminal, outside VS Code, should auto-attach tmux'
     set -q SSH_CONNECTION; or return 1
     set -q TMUX; and return 1
     # A tool-spawned interactive shell (VS Code's environment probe) has no terminal: exec'ing tmux there fails.
     isatty stdin; and isatty stdout; or return 1
+    # VS Code's terminal and its environment probe (which may get a pty) stay plain shells.
+    test "$TERM_PROGRAM" = vscode; and return 1
+    set -q VSCODE_RESOLVING_ENVIRONMENT; and return 1
     command -q tmux; or return 1
     __tmux_auto_enabled
 end

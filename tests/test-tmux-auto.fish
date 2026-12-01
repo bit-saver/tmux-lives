@@ -322,9 +322,9 @@ set -e TMUX_AUTO
 # ---------------------------------------------------------------------
 # The gate reads stdin and stdout, so each case runs in a child fish whose
 # terminal-ness is chosen: both (a pty), stdin or stdout only, or neither.
-function __tac_gate --argument-names tty --description '__tac_gate <which of stdin/stdout is a tty: both|stdin|stdout|none> [VAR=value...]: print __tmux_should_autostart'"'"'s status as a child fish sees it, started with those variables and every other gate input (SSH, TMUX, TMUX_AUTO) unset'
+function __tac_gate --argument-names tty --description '__tac_gate <which of stdin/stdout is a tty: both|stdin|stdout|none> [VAR=value...]: print __tmux_should_autostart'"'"'s status as a child fish sees it, started with those variables and every other gate input (SSH, TMUX, TMUX_AUTO, TERM_PROGRAM, VSCODE_RESOLVING_ENVIRONMENT) unset'
     set -l child "fish --no-config -c 'source $plugindir/conf.d/tmux.fish; __tmux_should_autostart; echo GATE=\$status'"
-    set -l e env -u SSH_CONNECTION -u TMUX -u TMUX_PANE -u TMUX_AUTO TERM=dumb tmux_auto_sentinel=$TMUX_LIVES_TEST_UVARS/no-sentinel $argv[2..]
+    set -l e env -u SSH_CONNECTION -u TMUX -u TMUX_PANE -u TMUX_AUTO -u TERM_PROGRAM -u VSCODE_RESOLVING_ENVIRONMENT TERM=dumb tmux_auto_sentinel=$TMUX_LIVES_TEST_UVARS/no-sentinel $argv[2..]
     switch $tty
         case both;   $e script -qec "$child" /dev/null </dev/null
         case stdin;  $e script -qec "$child | cat" /dev/null </dev/null
@@ -341,6 +341,11 @@ t "should_autostart: ssh+enabled+terminal -> true" "0" (__tac_gate both $ssh)
 t "should_autostart: stdin not a tty -> false"  "1" (__tac_gate stdout $ssh)
 t "should_autostart: stdout not a tty -> false" "1" (__tac_gate stdin $ssh)
 t "should_autostart: no terminal at all -> false" "1" (__tac_gate none $ssh)
+# VS Code's integrated terminal and its environment probe (which may run in a
+# pty) get a plain shell; any other terminal program still autostarts.
+t "should_autostart: VS Code terminal -> false" "1" (__tac_gate both $ssh TERM_PROGRAM=vscode)
+t "should_autostart: VS Code environment probe -> false" "1" (__tac_gate both $ssh VSCODE_RESOLVING_ENVIRONMENT=1)
+t "should_autostart: another TERM_PROGRAM -> true" "0" (__tac_gate both $ssh TERM_PROGRAM=ghostty)
 functions -e __tac_gate
 
 # ---------------------------------------------------------------------
