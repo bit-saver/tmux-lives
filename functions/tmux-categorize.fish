@@ -1556,7 +1556,7 @@ end
 
 # --- the landing app: a full-pane chooser, one per tab (_landing-N) ---------
 
-function __tcz_landing_model --argument-names self --description '__tcz_landing_model <self> [--open|--all] [-- <discovery rows>]: rows "target\tcategory\tmark\tlast\tdisplay" for the chooser of <self> (mark 2 = a client of my device is on it, 1 = some client). The other live sessions (general); live claude sessions (claude, most recently attached first); then every idle project behind "▸ inactive (N)" -- or, --open, the recent ones by group (<group>) and "▸ older (N)", or, --all, all of them. "--" passes discovery rows in.'
+function __tcz_landing_model --argument-names self --description '__tcz_landing_model <self> [--open|--all] [-- <discovery rows>]: chooser rows "target\tcategory\tmark\tlast\tdisplay" for <self> (mark 2: a client of my device is on it, 1: some client). Live general, then live claude sessions (most recently attached first), then every idle project behind "▸ inactive (N)"; --open: the recent ones by group and "▸ older (N)"; --all: all of them.'
     set -e argv[1]
     # How far the gray rows are opened: 0 folded, 1 the recent projects, 2 all of them.
     set -l level 0
@@ -2222,7 +2222,7 @@ function __tcz_popup_list_row --argument-names listwidth sel current row --descr
     printf '%s%s%s%s \e[0m\e[38;5;%sm│\e[0m \n' "$lead" "$text" "$pads" "$mkpart" $rc
 end
 
-function __tcz_popup_list_lines --argument-names listwidth selidx current --description 'landing rows (stdin) -> the chooser list, every line <listwidth> wide: general, then the claude section (live sessions, a box per directory, the gray inactive or older box); a right rail beside every section and box, no bottom borders. Pointer on row #<selidx> (-1: none); <current> marked. Records each drawn row, its line and the first line its window keeps in __tcz_pl_row, __tcz_pl_line and __tcz_pl_first.'
+function __tcz_popup_list_lines --argument-names listwidth selidx current --description 'landing rows (stdin) -> the chooser list, every line <listwidth> wide: general, then claude (live sessions, a box per directory, the gray inactive or older box); right rails, no bottom borders. Pointer on row #<selidx> (-1: none); <current> marked. Records each row, its line and the first line its window keeps in __tcz_pl_row, __tcz_pl_line and __tcz_pl_first.'
     test -n "$listwidth"; and test "$listwidth" -gt 0 2>/dev/null; or set listwidth 30
     test -n "$selidx"; or set selidx 0
     set -g __tcz_pl_row; set -g __tcz_pl_line; set -g __tcz_pl_first

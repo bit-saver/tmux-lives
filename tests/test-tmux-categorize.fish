@@ -10345,14 +10345,15 @@ end
 # The inactive and older rows: idle projects fold behind ▸ inactive (3); moves wrap around the ends, page keys
 # stop at them. Enter on the inactive row opens it onto the recent projects in their groups, pointer on the
 # first, with ▸ older (1) beneath; Enter on that reveals the old one, pointer on it.
-# A live claude session literally named `older` sits in the claude section: the pointer follows rows by target
-# AND category (a target-only match lands on that session instead) when the older row appears.
+# A live claude session literally named `older` sits in the claude section: when a refresh adds zy's row with the
+# pointer on the older row, the pointer stays there -- it follows rows by target AND category (a target-only match
+# lands on that session instead).
 # HOME is redirected (exported before the server starts, so the landing pane inherits it). Opened, the list reads
-# [0, the live older and zz, pv (projects), fresh (other), ▸ older (1)]; revealed, [0, older, zz, pv, ph
+# [0, the live older and zz, pv (projects), fresh (other), ▸ older (1)]; revealed, [0, older, zz, zy, pv, ph
 # (workspace, the one revealed), fresh]: the revealed row sits above the older row's old slot (a pointer that did
 # not move cannot pass) and below the first project row (a pointer sent to the first project row, not the first
 # row the reveal added, cannot pass).
-# zz is a second claude session, so a refresh adds its row above the inactive row, in the claude section.
+# zz and zy are more claude sessions, so a refresh adds zz's row above the inactive row and zy's above the older row.
 set -l olhome /tmp/tcz-olh-$fish_pid
 set -l olhome_save $HOME
 mkdir -p $olhome/projects/pv $olhome/workspace/ph
@@ -10403,6 +10404,10 @@ for i in (seq 8)
     __tcg_screen_has "=$ola:" '*▐ ▸ older (1)*' 5; and break
     command tmux -L $sock send-keys -t "=$ola:" j
 end
+command tmux -L $sock new-session -d -s zy -c /tmp "$shimdir/claude --name zy"
+set -l olzy (__tcg_screen_has "=$ola:" '*│ zy*' 50; and echo 1; or echo 0)
+set -l olkeep (__tcg_screen_has "=$ola:" '*▐ ▸ older (1)*' 1; and echo 1; or echo 0)
+t "app: after a refresh adds a row above it, the pointer stays on the older row beside a live session named older (it follows target and category)" "1 1" "$olzy $olkeep"
 # x on the older row has no session to kill: no prompt (it would read `kill older ?`), the app keeps drawing.
 command tmux -L $sock send-keys -t "=$ola:" x
 set -l olxold (__tcg_screen_has "=$ola:" '*kill older ?*' 15; and echo 1; or echo 0)
