@@ -84,25 +84,25 @@ t "trunc wide chars after an SGR run"   (printf '\e[32m日本\e[0m…')    (__tc
 # tests/truncate-perf.fish.
 
 # ---------------------------------------------------------------------
-# __tcz_popup_list_lines (v3.1): the claude section (live sessions under its rule, a gold box per
-# directory, the gray older box), then general; a right rail beside every section and box; every
-# line exactly listwidth columns
+# __tcz_popup_list_lines (v4): general, then the claude section (live sessions under its rule, an
+# orange box per directory, the gray older box); folded, the claude section ends in the gray inactive
+# box; a right rail beside every section and box; every line exactly listwidth columns
 # ---------------------------------------------------------------------
 set -g TAB (printf '\t')
-set -g FX (printf 'cp\tclaude\t2\t0\tcp · task') \
+set -g FX (printf 'g1\tgeneral\t0\t0\tg1') \
+    (printf 'g2\tgeneral\t1\t0\tg2') \
+    (printf 'cp\tclaude\t2\t0\tcp · task') \
     (printf 'cw\tclaude\t1\t0\tcw') \
     (printf '/h/projects/pi\tprojects\t0\t0\tpi · 2d') \
     (printf '/h/workspace/wi\tworkspace\t0\t0\twi · 1w') \
-    (printf 'older\tolder\t0\t3\t▸ older (3)') \
-    (printf 'g1\tgeneral\t0\t0\tg1') \
-    (printf 'g2\tgeneral\t1\t0\tg2')
-# Lines: [1] claude rule [2] cp [3] cw [4] projects box [5] pi [6] workspace box [7] wi [8] older box
-# [9] ▸ older (3) [10] the older box's rail [11] general rule [12] g1 [13] g2
+    (printf 'older\tolder\t0\t3\t▸ older (3)')
+# Lines: [1] general rule [2] g1 [3] g2 [4] claude rule [5] cp [6] cw [7] projects box [8] pi
+# [9] workspace box [10] wi [11] older box [12] ▸ older (3)
 set -g L (printf '%s\n' $FX | __tcz_popup_list_lines 40 -1 '')
 set -l lw
 for l in $L; set -a lw (string length --visible -- (vis "$l")); end
-t "v3.1 list: 13 lines, every one 40 columns" "13 40" "$(count $L) $(printf '%s\n' $lw | sort -u | string join ,)"
-t "v3.1 list: records each row's line and the first line its window keeps (its section or box rule when it opens one)" "2 3 5 7 9 12 13|1 3 4 6 8 11 13" "$__tcz_pl_line|$__tcz_pl_first"
+t "v4 list: 12 lines, every one 40 columns" "12 40" "$(count $L) $(printf '%s\n' $lw | sort -u | string join ,)"
+t "v4 list: records each row's line and the first line its window keeps (its section or box rule when it opens one)" "2 3 5 6 8 10 12|1 3 4 6 7 9 11" "$__tcz_pl_line|$__tcz_pl_first"
 function __tcp_cell --argument-names line col --description '"<256-color><glyph>" at visible column <col> of <line>: the last 38;5;N set before it, - after a reset'
     set -l fg -; set -l c 0
     for tok in (string match -ar '\e\[[0-9;]*m|[^\e]' -- "$line")
@@ -123,23 +123,29 @@ for l in $L
     set -a lc1 (__tcp_cell $l 1)
     set -a lc39 (__tcp_cell $l 39)
 end
-t "v3.1 list: the left rail -- orange down the whole claude section, green down general" "208╭ 208│ 208│ 208│ 208│ 208│ 208│ 208│ 208│ 208│ 2╭ 2│ 2│" "$lc1"
-t "v3.1 list: the right rail -- orange beside the live sessions down to the first box rule, gold per box ending at its last member, the gray older box's one row past its row, green beside general" "208╮ 208│ 208│ 178╮ 178│ 178╮ 178│ 245╮ 245│ 245│ 2╮ 2│ 2│" "$lc39"
-t "v3.1 list: the claude rule opens the section, bold orange, its ╮ two columns in" 1 (string match -qr '^\e\[1;38;5;208m╭── claude ─+╮\e\[0m $' -- $L[1]; and echo 1; or echo 0)
-t "v3.1 list: the live sessions sit directly under the claude rule, in no box, markers just inside the right rail" "1 1" "$(string match -qr '^│ cp · task +\[here\] │ $' -- (vis $L[2]); and echo 1; or echo 0) $(string match -qr '^│ cw +\[attached\] │ $' -- (vis $L[3]); and echo 1; or echo 0)"
-t "v3.1 list: a box rule: its name centered, ╮ two columns in" "│ "(string repeat -n 13 ─)" projects "(string repeat -n 13 ─)"╮ " (vis $L[4])
-t "v3.1 list: the box rule is bold gold" 1 (string match -q -- '*1;38;5;178m*' $L[4]; and echo 1; or echo 0)
-t "v3.1 list: the next box's rule follows its last member directly, its own name centered" "│ "(string repeat -n 12 ─)" workspace "(string repeat -n 13 ─)"╮ " (vis $L[6])
-t "v3.1 list: the older box rule is wordless" "│ "(string repeat -n 36 ─)"╮ " (vis $L[8])
-t "v3.1 list: ... and bold gray 245" 1 (string match -q -- '*1;38;5;245m*' $L[8]; and echo 1; or echo 0)
-t "v3.1 list: the older row reads ▸ older (3) in gray 247" 1 (string match -q -- '*38;5;247m▸ older (3)*' $L[9]; and echo 1; or echo 0)
-t "v3.1 list: the older box's rail runs one row past its row, with no corner" "│"(string repeat -n 37 ' ')"│ " (vis $L[10])
-t "v3.1 list: the general rule opens general, bold green, its ╮ two columns in" 1 (string match -qr '^\e\[1;38;5;2m╭── general ─+╮\e\[0m $' -- $L[11]; and echo 1; or echo 0)
-t "v3.1 list: general rows sit between the green rails, a marker just inside the right one" "1 1" "$(string match -qr '^│ g1 +│ $' -- (vis $L[12]); and echo 1; or echo 0) $(string match -qr '^│ g2 +\[attached\] │ $' -- (vis $L[13]); and echo 1; or echo 0)"
-t "v3.1 list: an idle project is muted -- its name, then its age" 1 (string match -q -- '*38;5;247mpi*38;5;243m · 2d*' $L[5]; and echo 1; or echo 0)
+t "v4 list: the left rail -- green down general, orange down the whole claude section" "2╭ 2│ 2│ 208╭ 208│ 208│ 208│ 208│ 208│ 208│ 208│ 208│" "$lc1"
+t "v4 list: the right rail -- green beside general, orange beside the live sessions and every directory box, gray beside the older box, which ends at its row" "2╮ 2│ 2│ 208╮ 208│ 208│ 208╮ 208│ 208╮ 208│ 245╮ 245│" "$lc39"
+t "v4 list: the claude rule opens the section, bold orange, its ╮ two columns in" 1 (string match -qr '^\e\[1;38;5;208m╭── claude ─+╮\e\[0m $' -- $L[4]; and echo 1; or echo 0)
+t "v4 list: the live sessions sit directly under the claude rule, in no box, markers just inside the right rail" "1 1" "$(string match -qr '^│ cp · task +\[here\] │ $' -- (vis $L[5]); and echo 1; or echo 0) $(string match -qr '^│ cw +\[attached\] │ $' -- (vis $L[6]); and echo 1; or echo 0)"
+t "v4 list: a box rule: its name centered, ╮ two columns in" "│ "(string repeat -n 13 ─)" projects "(string repeat -n 13 ─)"╮ " (vis $L[7])
+t "v4 list: the box rule is bold orange" 1 (string match -q -- '*1;38;5;208m*' $L[7]; and echo 1; or echo 0)
+t "v4 list: the next box's rule follows its last member directly, its own name centered" "│ "(string repeat -n 12 ─)" workspace "(string repeat -n 13 ─)"╮ " (vis $L[9])
+t "v4 list: the older box rule is wordless" "│ "(string repeat -n 36 ─)"╮ " (vis $L[11])
+t "v4 list: ... and bold gray 245" 1 (string match -q -- '*1;38;5;245m*' $L[11]; and echo 1; or echo 0)
+t "v4 list: the older row reads ▸ older (3) in gray 247" 1 (string match -q -- '*38;5;247m▸ older (3)*' $L[12]; and echo 1; or echo 0)
+t "v4 list: nothing follows the older row: the list ends on it" 1 (string match -qr '^│ ▸ older \(3\) +│ $' -- (vis $L[-1]); and echo 1; or echo 0)
+t "v4 list: the general rule opens general, bold green, its ╮ two columns in" 1 (string match -qr '^\e\[1;38;5;2m╭── general ─+╮\e\[0m $' -- $L[1]; and echo 1; or echo 0)
+t "v4 list: general rows sit between the green rails, a marker just inside the right one" "1 1" "$(string match -qr '^│ g1 +│ $' -- (vis $L[2]); and echo 1; or echo 0) $(string match -qr '^│ g2 +\[attached\] │ $' -- (vis $L[3]); and echo 1; or echo 0)"
+t "v4 list: an idle project is muted -- its name, then its age" 1 (string match -q -- '*38;5;247mpi*38;5;243m · 2d*' $L[8]; and echo 1; or echo 0)
 set -l nobot 1
 for l in $L; string match -qr '[╰╯└┘]' -- $l; and set nobot 0; end
-t "v3.1 list: no bottom borders anywhere" 1 $nobot
+t "v4 list: no bottom borders anywhere" 1 $nobot
+# Folded: the claude section ends in the gray inactive box.
+set -l FXF $FX[1..4] (printf 'inactive\tinactive\t0\tprojects 1 · workspace 1 · older 3\t▸ inactive (5)')
+set -l LF (printf '%s\n' $FXF | __tcz_popup_list_lines 40 -1 '')
+set -l lfrule (string match -q -- '*1;38;5;245m*' $LF[7]; and echo 1; or echo 0)
+set -l lfrow (string match -q -- '*38;5;247m▸ inactive (5)*' $LF[8]; and echo 1; or echo 0)
+t "v4 list: folded, 8 lines -- the inactive box's wordless bold gray rule, then its row in gray 247 with a gray right rail, and nothing after it" "8 │ "(string repeat -n 36 ─)"╮  1 1 245│" "$(count $LF) $(vis $LF[7]) $lfrule $lfrow $(__tcp_cell $LF[8] 39)"
 
 function __tcp_band --description '"first-last" columns of argv[1] on the selection band (__tcz_theme sel-bg); 0-0 when none'
     set -l bg (__tcz_theme sel-bg)
@@ -159,28 +165,29 @@ function __tcp_band --description '"first-last" columns of argv[1] on the select
 end
 # The pointer takes the left rail's cell in its section's color; the band stops before the right rail in every section.
 set -l Ls (printf '%s\n' $FX | __tcz_popup_list_lines 40 0 '')
-set -l Lp (printf '%s\n' $FX | __tcz_popup_list_lines 40 2 '')
-set -l Lo (printf '%s\n' $FX | __tcz_popup_list_lines 40 4 '')
-set -l Lg (printf '%s\n' $FX | __tcz_popup_list_lines 40 5 '')
-set -l lsel (__tcp_cell $Ls[2] 1) (__tcp_band $Ls[2]) (__tcp_cell $Lp[5] 1) (__tcp_band $Lp[5]) \
-    (__tcp_cell $Lo[9] 1) (__tcp_band $Lo[9]) (__tcp_cell $Lg[12] 1) (__tcp_band $Lg[12])
-t "v3.1 list: the pointer -- orange on a live session, a project and the older row, green in general; the band 1-38 on each" "208▐ 1-38 208▐ 1-38 208▐ 1-38 2▐ 1-38" "$lsel"
+set -l Lsc (printf '%s\n' $FX | __tcz_popup_list_lines 40 2 '')
+set -l Lsp (printf '%s\n' $FX | __tcz_popup_list_lines 40 4 '')
+set -l Lso (printf '%s\n' $FX | __tcz_popup_list_lines 40 6 '')
+set -l lsel (__tcp_cell $Ls[2] 1) (__tcp_band $Ls[2]) (__tcp_cell $Lsc[5] 1) (__tcp_band $Lsc[5]) \
+    (__tcp_cell $Lsp[8] 1) (__tcp_band $Lsp[8]) (__tcp_cell $Lso[12] 1) (__tcp_band $Lso[12])
+t "v4 list: the pointer -- green in general, orange on a live session, a project and the older row; the band 1-38 on each" "2▐ 1-38 208▐ 1-38 208▐ 1-38 208▐ 1-38" "$lsel"
 functions -e __tcp_band
 set -l Lc (printf '%s\n' $FX | __tcz_popup_list_lines 40 0 cw)
-t "v3.1 list: the current session off the pointer: a yellow ❯ in the rail cell, a yellow [current] just inside the right rail" 1 (string match -qr '^❯ cw +\[current\] │ $' -- (vis $Lc[3]); and string match -q -- (printf '\e[38;5;179m❯')'*' $Lc[3]; and string match -q -- (printf '*\e[38;5;179m[current]')'*' $Lc[3]; and echo 1; or echo 0)
-set -l Lcs (printf '%s\n' $FX | __tcz_popup_list_lines 40 1 cw)
-t "v3.1 list: the current session under the pointer: ▐ takes the rail cell, the name stays yellow, [current] goes dim" 1 (string match -qr '^▐ cw +\[current\] │ $' -- (vis $Lcs[3]); and string match -q -- (printf '*\e[38;5;179mcw')'*' $Lcs[3]; and string match -q -- (printf '*\e[2m[current]')'*' $Lcs[3]; and echo 1; or echo 0)
+t "v4 list: the current session off the pointer: a yellow ❯ in the rail cell, a yellow [current] just inside the right rail" 1 (string match -qr '^❯ cw +\[current\] │ $' -- (vis $Lc[6]); and string match -q -- (printf '\e[38;5;179m❯')'*' $Lc[6]; and string match -q -- (printf '*\e[38;5;179m[current]')'*' $Lc[6]; and echo 1; or echo 0)
+set -l Lcs (printf '%s\n' $FX | __tcz_popup_list_lines 40 3 cw)
+t "v4 list: the current session under the pointer: ▐ takes the rail cell, the name stays yellow, [current] goes dim" 1 (string match -qr '^▐ cw +\[current\] │ $' -- (vis $Lcs[6]); and string match -q -- (printf '*\e[38;5;179mcw')'*' $Lcs[6]; and string match -q -- (printf '*\e[2m[current]')'*' $Lcs[6]; and echo 1; or echo 0)
 set -l lrow (__tcz_popup_list_row 40 1 '' $FX[1])
-t "v3.1 list: the drawer draws a row as the list does (selected, live)" "$Ls[2]" "$lrow"
-# Only a live row can be current: the older row and an idle project never take the marker, even when a session shares the name.
+t "v4 list: the drawer draws a row as the list does (selected, live)" "$Ls[2]" "$lrow"
+# Only a live row can be current: the gray rows and an idle project never take the marker, even when a session shares the name.
 function __tcp_iscur --description '1 when argv[1] carries [current] or the current session'"'"'s ❯, else 0'
     string match -q -- '*[current]*' "$argv[1]"; or string match -q -- '*❯*' "$argv[1]"; and echo 1; or echo 0
 end
 set -l cgO (__tcp_iscur (vis (__tcz_popup_list_row 40 0 older (printf 'older\tolder\t0\t3\tolder (3)'))))
+set -l cgI (__tcp_iscur (vis (__tcz_popup_list_row 40 0 inactive (printf 'inactive\tinactive\t0\tolder 3\t▸ inactive (3)'))))
 set -l cgP (__tcp_iscur (vis (__tcz_popup_list_row 40 0 cp (printf 'cp\tprojects\t0\t0\tcp · 2d'))))
 set -l cgL (__tcp_iscur (vis (__tcz_popup_list_row 40 0 older (printf 'older\tgeneral\t0\t0\tolder'))))
 set -l cgB (__tcp_iscur (vis (__tcz_popup_list_row 40 0 cp (printf 'cp\tclaude\t0\t0\tcp'))))
-t "v3.1 list: only a live row is current -- not the older row (a session named older is current), not an idle project of the same name; a live row, either section, is" "0 0 1 1" "$cgO $cgP $cgL $cgB"
+t "v4 list: only a live row is current -- not the older row (a session named older is current), not the inactive row (a session named inactive is current), not an idle project of the same name; a live row, either section, is" "0 0 0 1 1" "$cgO $cgI $cgP $cgL $cgB"
 functions -e __tcp_iscur
 # Narrow and long: rows truncate with …, a marker that leaves the name no room is dropped, and every line keeps the width.
 set -l LN (printf '%s\n' (printf 'averylongsessionname\tclaude\t1\t0\taverylongsessionname') (printf 'averylongsession2\tgeneral\t1\t0\taverylongsession2') | __tcz_popup_list_lines 12 0 '')
@@ -389,8 +396,8 @@ set -e __tcz_lp_key
 functions -c __tcz_popup_preview __tcp_preview_bak
 function __tcz_popup_preview; printf 'PV-%s\n' $argv[1]; end
 function tmux; end
-set -g BM (printf 'cp\tclaude\t1\t0\tcp') (printf '/h/projects/pi\tprojects\t0\t0\tpi · 2d') \
-    (printf 'g1\tgeneral\t0\t0\tg1') (printf 'g2\tgeneral\t0\t0\tg2')
+set -g BM (printf 'g1\tgeneral\t0\t0\tg1') (printf 'g2\tgeneral\t0\t0\tg2') \
+    (printf 'cp\tclaude\t1\t0\tcp') (printf '/h/projects/pi\tprojects\t0\t0\tpi · 2d')
 t "frame glyphs: the header line, its junction, the divider, the top line (the box-drawing fallback changes only this list)" "▔ ▕ ▕ ─" "$__tcz_landing_frame_glyphs"
 set -l g $__tcz_landing_frame_glyphs
 set -g __tcz_pe_prev; set -g __tcz_pe_force 1; set -e __tcz_lp_key
@@ -401,8 +408,8 @@ for r in $bl[4..30]
     set -l dc (__tcp_cell $r 41)
     test (string length --visible -- (string sub -l 40 -- (vis "$r"))) -eq 40; and test "$dc" = "203$g[3]"; and set bdiv (math $bdiv + 1)
 end
-set -l bfirst (string match -q -- '╭── claude*' (vis "$bl[4]"); and echo 1; or echo 0)
-t "paint 100x30: 30 rows; the frame on rows 4-30 (the claude rule on row 4), its list column 40 wide with the coral divider at column 41 on all 27" "30 1 27" "$(count $bl) $bfirst $bdiv"
+set -l bfirst (string match -q -- '╭── general*' (vis "$bl[4]"); and echo 1; or echo 0)
+t "paint 100x30: 30 rows; the frame on rows 4-30 (the general rule on row 4), its list column 40 wide with the coral divider at column 41 on all 27" "30 1 27" "$(count $bl) $bfirst $bdiv"
 set -l btw (string repeat -n 99 -- "$g[4]")
 set -l btop (__tcp_cell $bl[1] 1) (__tcp_cell $bl[1] 41) (__tcp_cell $bl[1] 99)
 set -l btvis (vis "$bl[1]")
@@ -414,7 +421,7 @@ set -l bvis (vis $bl[3])
 set -l bwant (string repeat -n 40 $g[1])$g[2](string repeat -n 58 $g[1])
 t "paint: row 3 is the coral header line, as wide as the legend's 99 columns, its junction over the divider" "203$g[1] 203$g[2] 1" "$bhead $(test "$bvis" = "$bwant"; and echo 1; or echo 0)"
 set -g __tcz_pe_prev; set -g __tcz_pe_force 1; set -e __tcz_lp_key
-__tcz_landing_paint 2 30 100 0 switch g2 -- $BM > /dev/null
+__tcz_landing_paint 0 30 100 0 switch g2 -- $BM > /dev/null
 set -l sl $__tcz_pe_prev
 set -l stop (__tcp_cell $sl[1] 1) (__tcp_cell $sl[1] 99)
 set -l stvis (vis "$sl[1]")
@@ -530,6 +537,9 @@ t "landing_info: project names both keys" 1 (string match -q '*--continue*--resu
 set -l li4 (__tcz_landing_info (printf 'older\tolder\t0\t3\tolder (3)') 40 8)
 set li4 (vis "$li4")
 t "landing_info: the older row says how many, how old, and what Enter does" 1 (string match -q '*3 older projects*over 3w ago*show them*' -- "$li4"; and echo 1; or echo 0)
+set -l li5 (__tcz_landing_info (printf 'inactive\tinactive\t0\tprojects 2 · older 25\t▸ inactive (27)') 40 8)
+set li5 (vis "$li5")
+t "landing_info: the inactive row lists what is behind it and what Enter does" 1 (string match -q '*inactive projects*projects 2 · older 25*show them*' -- "$li5"; and echo 1; or echo 0)
 set -l li3 (__tcz_landing_info (printf '/a/very/long/folder/path/that/overflows\tother\t0\t%s\tpath · 2h' $linow) 12 2)
 t "landing_info: never more than h lines" 2 (count $li3)
 set -l li3w 0

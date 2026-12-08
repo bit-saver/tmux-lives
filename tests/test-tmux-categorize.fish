@@ -10026,7 +10026,9 @@ for i in (seq 30)
     test (command tmux -L $sock list-clients | count) -ge 3; and break
     sleep 0.2
 end
-set -l lm (__tcz_landing_model _landing-1)
+set -l lm (__tcz_landing_model _landing-1 --open)
+set -l lmf (__tcz_landing_model _landing-1)
+t "model v4: folded, the one listable idle project is behind the inactive row (the two running ones are not counted)" "inactive"\t"inactive"\t"0"\t"other 1"\t"▸ inactive (1)" "$lmf[-1]"
 set -l lm0 (string match -- '0'\t'*' $lm)
 t "model: a live row with a client from my device -> mark 2" "0 general 2" (string split -f1,2,3 \t -- "$lm0" | string join ' ')
 set -l lmcr (string match -- 'lmc'\t'*' $lm)
@@ -10057,7 +10059,7 @@ rm -rf $pj $tmux_lives_project_cache $lmi $lmb $lmr
 cleanup
 
 # --- chooser v2: projects grouped by where they live; old ones behind one row ---
-function __tcg_gm_shape --description 'model rows -> "<category>:<folder basename>" per project row, "older:<N>" for the older row; live rows left out'
+function __tcg_gm_shape --description 'model rows -> "<category>:<folder basename>" per project row, "older:<N>" for the older row, "inactive:<its counts>" for the inactive row; live rows left out'
     for r in $argv
         set -l f (string split \t -- $r)
         switch $f[2]
@@ -10065,6 +10067,8 @@ function __tcg_gm_shape --description 'model rows -> "<category>:<folder basenam
                 continue
             case older
                 echo "older:$f[4]"
+            case inactive
+                echo "inactive:$f[4]"
             case '*'
                 echo "$f[2]:"(path basename -- $f[1])
         end
@@ -10083,18 +10087,24 @@ set -l gmrows (printf '%s\t%s' $gm/oa (math $gmnow - 60)) \
     (printf '%s\t%s' $gm/ovis (math "$gmnow - 20 * 86400")) \
     (printf '%s\t%s' $gm/oold (math "$gmnow - 22 * 86400"))
 set -l gmm (__tcz_landing_model x -- $gmrows)
+set -l gmopen (__tcz_landing_model x --open -- $gmrows)
 set -l gmall (__tcz_landing_model x --all -- $gmrows)
 set -g tmux_lives_landing_older_after 100
-set -l gmseam (__tcz_landing_model x -- $gmrows)
+set -l gmseam (__tcz_landing_model x --open -- $gmrows)
+set -l gmseamf (__tcz_landing_model x -- $gmrows)
 set -e tmux_lives_landing_older_after
 set -g HOME $__tcg_gm_home_save
 set -e __tcg_gm_home_save
-set -l gms1 (__tcg_gm_shape $gmm)
+set -l gms0 (__tcg_gm_shape $gmm)
+set -l gms1 (__tcg_gm_shape $gmopen)
 set -l gms2 (__tcg_gm_shape $gmall)
 set -l gms3 (__tcg_gm_shape $gmseam)
-t "model: projects by group in order (projects, workspace, work, other); 21+ days old behind one older row, a 20-day-old one stays" "projects:pa workspace:wa work:ka other:oa other:ovis older:2" "$gms1"
+set -l gms4 (__tcg_gm_shape $gmseamf)
+t "model v4: folded, every idle project is behind one inactive row listing each box's count, then the older count" "inactive:projects 1 · workspace 1 · work 1 · other 2 · older 2" "$gms0"
+t "model v4: the inactive row counts them all" 1 (string match -q -- 'inactive'\t'inactive'\t'0'\t'*'\t'▸ inactive (7)' $gmm; and echo 1; or echo 0)
+t "model v4: --open lists the recent ones by group in order (projects, workspace, work, other); 21+ days old behind one older row, a 20-day-old one stays" "projects:pa workspace:wa work:ka other:oa other:ovis older:2" "$gms1"
 t "model: --all lists the old ones in their groups, newest first, and no older row" "projects:pa projects:pold workspace:wa work:ka other:oa other:ovis other:oold" "$gms2"
-t "model: the age limit is a seam (tmux_lives_landing_older_after, seconds)" "other:oa older:6" "$gms3"
+t "model: the age limit is a seam (tmux_lives_landing_older_after, seconds), folded and open" "other:oa older:6|inactive:other 1 · older 6" "$gms3|$gms4"
 functions -e __tcg_gm_shape
 
 # A group root itself and look-alikes of one (projectsx, lowercase work) are no group's.
@@ -10105,7 +10115,7 @@ set -l lprows
 for d in $lpdirs
     set -a lprows (printf '%s\t%s' $d (date +%s))
 end
-set -l lpm (__tcz_landing_model x -- $lprows)
+set -l lpm (__tcz_landing_model x --open -- $lprows)
 set -l lpmodel
 for d in $lpdirs
     set -l lprow (string match -- $d\t'*' $lpm)
@@ -10116,13 +10126,13 @@ set -e __tcg_lp_home_save
 t "model: a project's group is where it lives (below ~/projects, ~/workspace, ~/Work), else other -- a group root itself and look-alikes included" "projects projects workspace work other other other other other other" "$lpmodel"
 cleanup
 
-# --- chooser v3.1: the live claude sessions come first, most recently attached first, in no box; then each
-# group's idle projects; the older row ends the claude section; running folds into general, which comes last ---
+# --- chooser v4: general first, running folded in; then the live claude sessions, most recently attached first,
+# in no box; then the inactive row, or opened, each group's idle projects and the older row, last ---
 # - three clients attach to cp, co and cw, 1.2 s apart (last_attached has 1 s resolution); cx is never attached
 # - most recently attached first reads cw co cp cx; by name it would read co cp cw cx, by group (v3) cp cw co cx
-# - HOME is redirected around the model call, so cp and cw sit below the fixture's group roots: a model that
+# - HOME is redirected around the model calls, so cp and cw sit below the fixture's group roots: a model that
 #   still grouped live sessions would order them by group
-# - the stale discovery row makes the older row exist, so its place (after the projects, before general) is pinned
+# - the stale discovery row makes the older row exist, so its place (after the projects, last) is pinned
 set -l m3home /tmp/tcz-m3h-$fish_pid
 set -l m3home_save $HOME
 mkdir -p $m3home/projects/cp $m3home/workspace/ww $m3home/projects/pi $m3home/workspace/wi
@@ -10150,15 +10160,21 @@ set -l m3disc (printf '%s\t%s' $m3home/projects/pi (math $m3now - 60)) \
     (printf '%s\t%s' /tmp/tcz-m3-stale (math $m3now - 30 \* 86400))
 set -gx HOME $m3home
 set -l m3 (__tcz_landing_model x -- $m3disc)
+set -l m3o (__tcz_landing_model x --open -- $m3disc)
 set -gx HOME $m3home_save
-set -l m3shape
+set -l m3shape; set -l m3oshape
 for r in $m3
     set -l f (string split \t -- $r)
     set -a m3shape "$f[2]:"(path basename -- $f[1])
 end
-t "model v3.1: the live claude sessions first, most recently attached first; then each group's idle projects; then the older row; then general, running folded in, last" "claude:cw claude:co claude:cp claude:cx projects:pi workspace:wi older:older general:rn general:gg" "$m3shape"
+for r in $m3o
+    set -l f (string split \t -- $r)
+    set -a m3oshape "$f[2]:"(path basename -- $f[1])
+end
+t "model v4: general first, running folded in; then the live claude sessions, most recently attached first; then the inactive row, last" "general:rn general:gg claude:cw claude:co claude:cp claude:cx inactive:inactive" "$m3shape"
+t "model v4: --open puts each group's idle projects, then the older row, where the inactive row was" "general:rn general:gg claude:cw claude:co claude:cp claude:cx projects:pi workspace:wi older:older" "$m3oshape"
 set -l m3old (__tcz_landing_model x -- (printf '%s\t%s' /tmp/tcz-m3-stale (math $m3now - 30 \* 86400)))
-t "model v3.1: the older row reads ▸ older (N)" 1 (string match -q -- 'older'\t'older'\t'0'\t'1'\t'▸ older (1)' $m3old; and echo 1; or echo 0)
+t "model v4 (non-regression): with no recent idle project the older row stands in the inactive row's place" 1 (string match -q -- 'older'\t'older'\t'0'\t'1'\t'▸ older (1)' $m3old; and not string match -q -- 'inactive'\t'*' $m3old; and echo 1; or echo 0)
 for p in $m3pids; kill $p 2>/dev/null; end
 rm -rf $m3home
 cleanup
@@ -10322,15 +10338,21 @@ for p in $la6pids; kill $p 2>/dev/null; end
 cleanup
 functions -e __tcg_wait_empty
 
-# The older row: Enter reveals the hidden projects in their groups, pointer on the first one revealed.
-# A live claude session literally named `older` sits above it, in the claude section: the pointer follows rows
-# by target AND category (a target-only match lands on that session instead).
-# HOME is redirected (exported before the server starts, so the landing pane inherits it). The list goes from
-# [older (live), pv (projects), fresh (other), ▸ older (1)] to [older, pv, ph (workspace, the one revealed),
-# fresh]: the revealed row sits above the older row's old slot (a pointer that did not move cannot pass) and
-# below the first project row (a pointer sent to the first project row, not the first row the reveal added,
-# cannot pass).
-# zz is a second claude session, so the refresh adds its row above the older row, in the claude section.
+function __tcg_display --argument-names name --description 'the text the live session <name> reads as in the chooser (its snapshot display: the project of its folder, else its name); a placeholder no screen shows when it is not listed'
+    set -l d (__tcz_snapshot | string match -- "$name"\t'*' | string split -f5 \t)
+    test -n "$d"; and echo $d; or echo "($name not listed)"
+end
+# The inactive and older rows: idle projects fold behind ▸ inactive (3); moves wrap around the ends, page keys
+# stop at them. Enter on the inactive row opens it onto the recent projects in their groups, pointer on the
+# first, with ▸ older (1) beneath; Enter on that reveals the old one, pointer on it.
+# A live claude session literally named `older` sits in the claude section: the pointer follows rows by target
+# AND category (a target-only match lands on that session instead) when the older row appears.
+# HOME is redirected (exported before the server starts, so the landing pane inherits it). Opened, the list reads
+# [0, the live older and zz, pv (projects), fresh (other), ▸ older (1)]; revealed, [0, older, zz, pv, ph
+# (workspace, the one revealed), fresh]: the revealed row sits above the older row's old slot (a pointer that did
+# not move cannot pass) and below the first project row (a pointer sent to the first project row, not the first
+# row the reveal added, cannot pass).
+# zz is a second claude session, so a refresh adds its row above the inactive row, in the claude section.
 set -l olhome /tmp/tcz-olh-$fish_pid
 set -l olhome_save $HOME
 mkdir -p $olhome/projects/pv $olhome/workspace/ph
@@ -10350,19 +10372,38 @@ sleep 30 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =$o
 set -l olpids (jobs -p)
 __tcg_client_on $ola >/dev/null
 __tcg_ready "=$ola:" '*d detach*'
-set -l olrow (__tcg_screen_has "=$ola:" '*older (1)*' 1; and echo 1; or echo 0)
-set -l olfresh (__tcg_screen_has "=$ola:" "*tcz-ol-fresh-$fish_pid*" 1; and __tcg_screen_has "=$ola:" '*pv · *' 1; and echo 1; or echo 0)
+set -l ol0 (__tcg_display 0)
+set -l olfold (__tcg_screen_has "=$ola:" '*▸ inactive (3)*' 1; and echo 1; or echo 0)
+set -l olnone (__tcg_screen_has "=$ola:" '*pv · *' 1; or __tcg_screen_has "=$ola:" '*older (1)*' 1; and echo 0; or echo 1)
+set -l olfirst (__tcg_screen_has "=$ola:" "*▐ $ol0*" 1; and echo 1; or echo 0)
+t "app v4: idle projects fold behind ▸ inactive (3); no project row and no older row show; the pointer starts on the first row" "1 1 1" "$olfold $olnone $olfirst"
+# PgUp on the first row stays there; Up wraps to the last row, Down from it back to the first.
+command tmux -L $sock send-keys -t "=$ola:" PPage
+sleep 0.5
+set -l olpg (__tcg_screen_has "=$ola:" "*▐ $ol0*" 1; and echo 1; or echo 0)
+command tmux -L $sock send-keys -t "=$ola:" k
+set -l olup (__tcg_screen_has "=$ola:" '*▐ ▸ inactive (3)*' 20; and echo 1; or echo 0)
+command tmux -L $sock send-keys -t "=$ola:" j
+set -l oldown (__tcg_screen_has "=$ola:" "*▐ $ol0*" 20; and echo 1; or echo 0)
+t "app v4: a page key does not wrap; Up on the first row goes to the last, Down on the last to the first" "1 1 1" "$olpg $olup $oldown"
+command tmux -L $sock send-keys -t "=$ola:" k
+__tcg_screen_has "=$ola:" '*▐ ▸ inactive (3)*' 20 >/dev/null
+command tmux -L $sock new-session -d -s zz -c /tmp "$shimdir/claude --name zz"
+set -l olzz (__tcg_screen_has "=$ola:" '*│ zz*' 50; and echo 1; or echo 0)
+set -l olkept (__tcg_screen_has "=$ola:" '*▐ ▸ inactive (3)*' 1; and echo 1; or echo 0)
+t "app v4: after a refresh adds a row above it, the pointer stays on the inactive row" "1 1" "$olzz $olkept"
+# Enter opens it: pv and fresh in their boxes, the 30-day-old ph behind ▸ older (1), the pointer on the first project.
+command tmux -L $sock send-keys -t "=$ola:" Enter
+set -l olopen (__tcg_screen_has "=$ola:" '*▐ pv · *' 30; and echo 1; or echo 0)
+set -l olrest (__tcg_screen_has "=$ola:" "*tcz-ol-fresh-$fish_pid*" 1; and __tcg_screen_has "=$ola:" '*▸ older (1)*' 1; and echo 1; or echo 0)
+set -l olgone1 (__tcg_screen_has "=$ola:" '*inactive (*' 1; and echo 0; or echo 1)
 set -l olhid (__tcg_screen_has "=$ola:" '*ph · *' 1; and echo 0; or echo 1)
-t "app: a project 21+ days old hides behind an older (1) row; the fresh ones stay listed" "1 1 1" "$olrow $olfresh $olhid"
+t "app v4: Enter on the inactive row shows the recent projects in their boxes with the pointer on the first, the older row beneath, the inactive row gone, the old project still hidden" "1 1 1 1" "$olopen $olrest $olgone1 $olhid"
 for i in (seq 8)
     __tcg_screen_has "=$ola:" '*▐ ▸ older (1)*' 5; and break
     command tmux -L $sock send-keys -t "=$ola:" j
 end
-command tmux -L $sock new-session -d -s zz -c /tmp "$shimdir/claude --name zz"
-set -l olzz (__tcg_screen_has "=$ola:" '*│ zz*' 50; and echo 1; or echo 0)
-set -l olkept (__tcg_screen_has "=$ola:" '*▐ ▸ older (1)*' 1; and echo 1; or echo 0)
-t "app: after a refresh adds a row above it, the pointer stays on the older row (beside a live session named older)" "1 1" "$olzz $olkept"
-# x on the older row has no session to kill: no prompt (the prompt would read `kill older ?`), the app keeps drawing.
+# x on the older row has no session to kill: no prompt (it would read `kill older ?`), the app keeps drawing.
 command tmux -L $sock send-keys -t "=$ola:" x
 set -l olxold (__tcg_screen_has "=$ola:" '*kill older ?*' 15; and echo 1; or echo 0)
 command tmux -L $sock send-keys -t "=$ola:" Escape
@@ -10373,13 +10414,7 @@ set -l olshow (__tcg_screen_has "=$ola:" '*▐ ph · *' 30; and echo 1; or echo 
 set -l olgone (__tcg_screen_has "=$ola:" '*older (1)*' 1; and echo 0; or echo 1)
 set -l olon (command tmux -L $sock list-clients -F '#{session_name}' 2>/dev/null)
 t "app: Enter on the older row reveals it, pointer on it (the first row the reveal added, between two visible projects), the row gone, the tab still on its landing" "1 1 $ola" "$olshow $olgone $olon"
-# x on a project row has no session to kill either: no prompt (it would name the folder).
-command tmux -L $sock send-keys -t "=$ola:" x
-set -l olxproj (__tcg_screen_has "=$ola:" '*kill *workspace/ph ?*' 15; and echo 1; or echo 0)
-command tmux -L $sock send-keys -t "=$ola:" Escape
-sleep 1
-set -l olxdraw2 (__tcg_screen_has "=$ola:" '*d detach*' 10; and echo 1; or echo 0)
-t "app: x on the older row or on a project row asks nothing (only a live row has a session to kill), and the app keeps drawing" "0 0 1 1" "$olxold $olxproj $olxdraw $olxdraw2"
+t "app: x on the older row asks nothing (only a live row has a session to kill), and the app keeps drawing" "0 1" "$olxold $olxdraw"
 for p in $olpids; kill $p 2>/dev/null; end
 set -gx HOME $olhome_save
 rm -rf $pj $ol $olhome $tmux_lives_project_cache
@@ -10425,8 +10460,8 @@ for p in $la3pids; kill $p 2>/dev/null; end
 cleanup
 
 # Enter on an idle project: a new session in its folder runs claude --continue
-# (the suite's fake claude is on the server's PATH). The claude session lc lists above the project (the claude
-# section comes first), so the pointer starts on lc and j has to move it.
+# (the suite's fake claude is on the server's PATH). The list reads [0, lc, ▸ inactive (1)]: the pointer starts on
+# the general session 0, k wraps it to the inactive row, and Enter opens that with the pointer on the project.
 fresh_server
 command tmux -L $sock new-session -d -s lc -c /tmp "$shimdir/claude --name lc"
 set -l lpf /tmp/tcz-lp-proj-$fish_pid
@@ -10440,13 +10475,13 @@ sleep 30 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =$l
 set -l la4pids (jobs -p)
 __tcg_client_on $la4 >/dev/null
 __tcg_ready "=$la4:" '*d detach*'
-set -l la4start (__tcg_screen_has "=$la4:" '*▐ lc*' 1; and echo 1; or echo 0)
-set -l la4sel 0
-for i in (seq 6)
-    __tcg_screen_has "=$la4:" "*▐ tcz-lp-proj-$fish_pid*" 5; and set la4sel 1; and break
-    command tmux -L $sock send-keys -t "=$la4:" j
-end
-t "app: j reaches the idle project row (the pointer starts on the claude session above it)" "1 1" "$la4start $la4sel"
+set -l la40 (__tcg_display 0)
+set -l la4start (__tcg_screen_has "=$la4:" "*▐ $la40*" 1; and echo 1; or echo 0)
+command tmux -L $sock send-keys -t "=$la4:" k
+set -l la4fold (__tcg_screen_has "=$la4:" '*▐ ▸ inactive (1)*' 20; and echo 1; or echo 0)
+command tmux -L $sock send-keys -t "=$la4:" Enter
+set -l la4sel (__tcg_screen_has "=$la4:" "*▐ tcz-lp-proj-$fish_pid*" 30; and echo 1; or echo 0)
+t "app v4: the pointer starts on the first row (general); Up wraps to the inactive row; Enter opens it with the pointer on the project" "1 1 1" "$la4start $la4fold $la4sel"
 command tmux -L $sock send-keys -t "=$la4:" Enter
 set -l la4on ''
 for i in (seq 30)
@@ -10462,9 +10497,10 @@ t "app: ... and its landing session is gone" 1 "$la4gone"
 for p in $la4pids; kill $p 2>/dev/null; end
 rm -rf $pj $tmux_lives_project_cache $lpf
 cleanup
+functions -e __tcg_display
 
-# x on a live claude row asks first, like any live row (its category is claude). The claude
-# section comes first, so the pointer starts on kc; the prompt names the row's target.
+# x on a live claude row asks first, like any live row (its category is claude). General comes
+# first, so the pointer starts on 0 and j moves it to kc; the prompt names the row's target.
 fresh_server
 set -l pj $tmux_lives_claude_projects_dir
 rm -rf $pj; rm -f $tmux_lives_project_cache
@@ -10474,6 +10510,10 @@ sleep 30 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =$k
 set -l kxpids (jobs -p)
 __tcg_client_on $kx >/dev/null
 __tcg_ready "=$kx:" '*d detach*'
+for i in (seq 6)
+    __tcg_screen_has "=$kx:" '*▐ kc*' 5; and break
+    command tmux -L $sock send-keys -t "=$kx:" j
+end
 command tmux -L $sock send-keys -t "=$kx:" x
 set -l kxask (__tcg_screen_has "=$kx:" '*kill kc ?*' 30; and echo 1; or echo 0)
 command tmux -L $sock send-keys -t "=$kx:" n
@@ -10724,10 +10764,11 @@ sleep 30 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =_l
 set -l fmpids (jobs -p)
 __tcg_client_on _landing-7 >/dev/null
 __tcg_ready "=_landing-7:" '*d detach*'
-for i in (seq 6)
-    __tcg_screen_has "=_landing-7:" "*▐ tcz-fm-proj-$fish_pid*" 5; and break
-    command tmux -L $sock send-keys -t "=_landing-7:" j
-end
+# The project is folded: k wraps from the first row to the inactive row, and Enter opens it with the pointer on the project.
+command tmux -L $sock send-keys -t "=_landing-7:" k
+__tcg_screen_has "=_landing-7:" '*▐ ▸ inactive (1)*' 20 >/dev/null
+command tmux -L $sock send-keys -t "=_landing-7:" Enter
+__tcg_screen_has "=_landing-7:" "*▐ tcz-fm-proj-$fish_pid*" 30 >/dev/null
 command tmux -L $sock send-keys -t "=_landing-7:" Enter
 sleep 1
 set -l fmon1 (command tmux -L $sock list-clients -F '#{session_name}' 2>/dev/null)
@@ -10767,7 +10808,7 @@ rm -f $pcrec $pcmod
 cleanup
 
 # --- landing fix round 1: r on a live row does nothing; r on a project resumes ---
-# The claude section lists first, so the pointer starts on the project and the live row rl is below it.
+# The pointer starts on the live row rl (general comes first); the project is folded behind the inactive row below it.
 fresh_server
 command tmux -L $sock new-session -d -s rl -c /tmp
 command tmux -L $sock kill-session -t =0
@@ -10791,10 +10832,11 @@ sleep 1
 set -l rsn2 (command tmux -L $sock list-sessions | count)
 set -l rson1 (command tmux -L $sock list-clients -F '#{session_name}' 2>/dev/null)
 t "app: r on a live row does nothing" "$rsl $rsn1" "$rson1 $rsn2"
-for i in (seq 6)
-    __tcg_screen_has "=$rsl:" "*▐ tcz-rs-proj-$fish_pid*" 5; and break
-    command tmux -L $sock send-keys -t "=$rsl:" k
-end
+# k wraps from rl to the inactive row, and Enter opens it with the pointer on the project.
+command tmux -L $sock send-keys -t "=$rsl:" k
+__tcg_screen_has "=$rsl:" '*▐ ▸ inactive (1)*' 20 >/dev/null
+command tmux -L $sock send-keys -t "=$rsl:" Enter
+__tcg_screen_has "=$rsl:" "*▐ tcz-rs-proj-$fish_pid*" 30 >/dev/null
 command tmux -L $sock send-keys -t "=$rsl:" r
 set -l rson ''
 for i in (seq 30)
@@ -10926,7 +10968,7 @@ for p in $hkpids; kill $p 2>/dev/null; end
 cleanup
 
 # --- chooser v2: which projects count as running (the busy check) ---
-# Projects go to the model directly (-- rows); the claude panes run the suite's fake claude.
+# Projects go to the model directly (-- rows), opened so they are listed; the claude panes run the suite's fake claude.
 fresh_server
 set -l bz /tmp/tcz-bz-$fish_pid
 rm -rf $bz
@@ -10936,7 +10978,7 @@ command tmux -L $sock new-session -d -s bz1 -c $bz/nonrepo/api/src "$shimdir/cla
 command tmux -L $sock new-session -d -s bz2 -c $bz/w/src "$shimdir/claude --enable-auto-mode"
 sleep 0.5
 set -l bznow (date +%s)
-set -l bzm (__tcz_landing_model x -- (printf '%s\t%s' $bz/nonrepo $bznow) (printf '%s\t%s' $bz/repo $bznow) (printf '%s\t%s' $bz/quiet $bznow))
+set -l bzm (__tcz_landing_model x --open -- (printf '%s\t%s' $bz/nonrepo $bznow) (printf '%s\t%s' $bz/repo $bznow) (printf '%s\t%s' $bz/quiet $bznow))
 set -l bznr (string match -q -- "$bz/nonrepo"\t'*' $bzm; and echo listed; or echo hidden)
 set -l bzwt (string match -q -- "$bz/repo"\t'*' $bzm; and echo listed; or echo hidden)
 set -l bzq (string match -q -- "$bz/quiet"\t'*' $bzm; and echo listed; or echo hidden)
@@ -10945,7 +10987,7 @@ t "busy: a repo runs when claude works in a linked worktree of it" "hidden liste
 command tmux -L $sock kill-session -t =bz2
 command tmux -L $sock new-session -d -s bz3 -c $bz/repo/vendor/lib "$shimdir/claude --enable-auto-mode"
 sleep 0.5
-set -l bzm2 (__tcz_landing_model x -- (printf '%s\t%s' $bz/repo $bznow))
+set -l bzm2 (__tcz_landing_model x --open -- (printf '%s\t%s' $bz/repo $bznow))
 set -l bzrepo (string match -q -- "$bz/repo"\t'*' $bzm2; and echo listed; or echo hidden)
 t "busy (non-regression): a claude in a repo nested inside a repo project leaves that project listed" listed "$bzrepo"
 rm -rf $bz
@@ -10964,7 +11006,7 @@ sleep 0.5
 set -l bhm
 begin
     set -lx HOME $bh
-    set bhm (__tcz_landing_model x)
+    set bhm (__tcz_landing_model x --open)
 end
 set -l bhlisted (string match -q -- $bh/proj\t'*' $bhm; and echo listed; or echo hidden)
 t "model (non-regression): a claude below a \$HOME dotfiles repo leaves a project beside it listed" listed "$bhlisted"
@@ -11312,7 +11354,8 @@ t "typeahead: tapped Down in the settle window moves the pointer two rows" 1 "$t
 for p in $typids; kill $p 2>/dev/null; end
 cleanup
 
-# Held: Down every ~33 ms from +0.1 s; the pointer has moved off s1 by the 12th key, with the run still going.
+# Held: Down every ~33 ms from +0.1 s; the pointer is seen off s1 by the 12th key, with the run still going.
+# Moves wrap, so one sample could find it back on s1: each key is watched until it is seen off s1.
 __tcg_room $tyk
 set -l typids (jobs -p)
 set -l tys (__tcz_landing_new (__tcg_client_on s1))
@@ -11321,9 +11364,12 @@ sleep 0.1
 set -l tysheld ''
 for i in (seq 24)
     __tcg_type $tyk '\e[B'; sleep 0.033
-    test $i -eq 12; and set tysheld (__tcg_at $tys)
+    if test $i -le 12; and test -z "$tysheld"
+        set -l at (__tcg_at $tys)
+        string match -qr '^s[2-5]$' -- "$at"; and set tysheld $at
+    end
 end
-t "typeahead: a held Down in the settle window moves the pointer while it is held (s2..s5 by key 12)" 1 (string match -qr '^s[2-5]$' -- "$tysheld"; and echo 1; or echo 0)
+t "typeahead: a held Down in the settle window moves the pointer while it is held (seen on s2..s5 by key 12)" 1 (string match -qr '^s[2-5]$' -- "$tysheld"; and echo 1; or echo 0)
 for p in $typids; kill $p 2>/dev/null; end
 cleanup
 
@@ -11420,7 +11466,7 @@ cleanup
 # --- the fragment's M-s bind opens switch mode in a real popup ---
 # - the bind line comes from the real fragment renderer; Alt+S (ESC s) is typed on the client's own keyboard
 # - while the popup is up, the process list shows the landing app in switch mode
-# - j then Enter in the popup move the client from a to b (the pointer started on a; cl lists first)
+# - j then Enter in the popup move the client from a to b (the pointer started on a; b follows it)
 # - text typed after that reaches b's shell: the popup is gone
 fresh_server
 rm -rf $tmux_lives_claude_projects_dir; rm -f $tmux_lives_project_cache

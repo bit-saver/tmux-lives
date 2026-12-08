@@ -16,8 +16,8 @@ set -g __tcz_self (path resolve (status filename))
 set -g __tcz_landing_cmd sh -c 'exec fish --no-config "$0" landing 2>/dev/null' $__tcz_self
 # The chooser's project groups, in display order: a project row's category is its group.
 set -g __tcz_landing_groups projects workspace work other
-# The row categories with no session behind them: an idle project's group, or the older row.
-set -g __tcz_landing_idle_categories $__tcz_landing_groups older
+# The row categories with no session behind them: an idle project's group, or a row that folds projects away.
+set -g __tcz_landing_idle_categories $__tcz_landing_groups older inactive
 # The landing frame's glyphs, drawn in the mode color: the header line, its junction over the divider, the divider,
 # the top line. The first three are eighth blocks; for a terminal that lacks them, ─ ┬ │ draw the same frame.
 set -g __tcz_landing_frame_glyphs ▔ ▕ ▕ ─
@@ -1556,10 +1556,15 @@ end
 
 # --- the landing app: a full-pane chooser, one per tab (_landing-N) ---------
 
-function __tcz_landing_model --argument-names self --description '__tcz_landing_model <self> [--all] [-- <discovery rows>]: rows "target\tcategory\tmark\tlast\tdisplay" for the chooser of <self> (mark 2 = a client of my device is on it, 1 = some client). Live claude sessions (claude, most recently attached first); each group'"'"'s idle projects (<group>); "▸ older (N)" (--all lists them); the other live sessions (general). "--" passes discovery rows in.'
+function __tcz_landing_model --argument-names self --description '__tcz_landing_model <self> [--open|--all] [-- <discovery rows>]: rows "target\tcategory\tmark\tlast\tdisplay" for the chooser of <self> (mark 2 = a client of my device is on it, 1 = some client). The other live sessions (general); live claude sessions (claude, most recently attached first); then every idle project behind "▸ inactive (N)" -- or, --open, the recent ones by group (<group>) and "▸ older (N)", or, --all, all of them. "--" passes discovery rows in.'
     set -e argv[1]
-    set -l all 0
-    test "$argv[1]" = --all; and set all 1; and set -e argv[1]
+    # How far the gray rows are opened: 0 folded, 1 the recent projects, 2 all of them.
+    set -l level 0
+    if test "$argv[1]" = --open
+        set level 1; set -e argv[1]
+    else if test "$argv[1]" = --all
+        set level 2; set -e argv[1]
+    end
     set -l TAB (printf '\t')
     set -l cpids; set -l csess
     set -l me; set -l meact -1
@@ -1636,7 +1641,7 @@ function __tcz_landing_model --argument-names self --description '__tcz_landing_
         end
         test -n "$now"; or set now (date +%s)
         set -l secs (math $now - $f[2])
-        if test $all -eq 0; and test $secs -gt $after
+        if test $level -lt 2; and test $secs -gt $after
             set nold (math $nold + 1)
             continue
         end
@@ -1649,17 +1654,28 @@ function __tcz_landing_model --argument-names self --description '__tcz_landing_
         set i (math $i + 1)
         set -a prows (printf '%s\t%s\t0\t%s\t%s · %s' $folder $pg[$i] $pm[$i] (path basename -- $folder) $pa[$i])
     end
-    # The claude section: the live sessions, then group by group the idle projects (discovery's newest-first order).
+    # general first, then the claude section: its live sessions, then the gray rows.
+    for r in $grows
+        printf '%s\n' $r
+    end
     for r in $crows
         printf '%s\n' $r
+    end
+    if test $level -eq 0; and test (count $pf) -gt 0
+        # Folded: one row for every idle project; its `last` field says what Enter shows.
+        set -l parts
+        for g in $__tcz_landing_groups
+            set -l n (count (string match -- $g $pg))
+            test $n -gt 0; and set -a parts "$g $n"
+        end
+        test $nold -gt 0; and set -a parts "older $nold"
+        printf 'inactive\tinactive\t0\t%s\t▸ inactive (%s)\n' (string join ' · ' -- $parts) (math (count $pf) + $nold)
+        return
     end
     for g in $__tcz_landing_groups
         string match -- "*$TAB$g$TAB*" $prows
     end
     test $nold -gt 0; and printf 'older\tolder\t0\t%s\t▸ older (%s)\n' $nold $nold
-    for r in $grows
-        printf '%s\n' $r
-    end
 end
 
 function __tcz_landing_older_after --description 'pure: seconds after which an idle project hides behind the chooser'"'"'s older row: the seam tmux_lives_landing_older_after, else 21 days'
@@ -1689,7 +1705,7 @@ function __tcz_landing_new_shell --argument-names client --description 'a new ge
     return 1
 end
 
-function __tcz_landing_info --argument-names row w h --description 'the preview column for a project row or the older row: what Enter does, clipped to <w> cols and <h> lines'
+function __tcz_landing_info --argument-names row w h --description 'the preview column for a project row, the inactive row or the older row: what Enter does, clipped to <w> cols and <h> lines'
     set -l f (string split -m 4 \t -- "$row")
     set -l MUT (__tcz_theme muted); set -l RST (__tcz_theme reset)
     set -l lines
@@ -1704,6 +1720,8 @@ function __tcz_landing_info --argument-names row w h --description 'the preview 
         test "$f[4]" = 1; and set noun project
         set -l over (__tcz_age (__tcz_landing_older_after))
         set lines '' " $f[4] older $noun" " $MUT""last conversation over $over ago$RST" '' ' ⏎ show them'
+    else if test "$f[2]" = inactive
+        set lines '' ' inactive projects' " $MUT$f[4]$RST" '' ' ⏎ show them'
     end
     set -l n 0
     for l in $lines
@@ -1831,8 +1849,8 @@ function __tcz_landing --argument-names mode client --description 'the landing a
     set -l pass 0                     # 0 = the idle-project list is due
     set -l pending ''                 # a key the held-key drain read past
     set -l hold 0                     # 1 after a move: repaint the list only until input is quiet
-    set -l all                        # --all once the older row was opened: until the app restarts
-    set -l shown                      # the targets listed when it was opened, to find the first revealed row
+    set -l depth                      # how far the gray rows are opened: empty, --open or --all; until the app restarts
+    set -l shown                      # the targets listed when a gray row was opened, to find the first revealed row
     set -l settle 1                   # only moves act until a quiet second after the first paint, 2 s at most
     test $mode = switch; and set settle 0     # the switcher opens on a keypress: nothing was typed ahead
     set -l settle_t0                  # the first paint, on __tcz_now_ms
@@ -1854,10 +1872,10 @@ function __tcz_landing --argument-names mode client --description 'the landing a
             set pass (math "($pass + 1) % 10")
             # The pointer follows its row (target and category) when rows shift.
             set -l keep (string replace -r '^([^\t]*\t[^\t]*)\t.*$' '$1' -- $model[(math $sel + 1)])
-            set model (__tcz_landing_model "$self" $all -- $disc)
+            set model (__tcz_landing_model "$self" $depth -- $disc)
             set -l at (contains -i -- "$keep" (string replace -r '^([^\t]*\t[^\t]*)\t.*$' '$1' -- $model))
             if test -z "$keep"; and test -n "$current"
-                # The switcher opens on the current session: a live row, which the older row can share a name with.
+                # The switcher opens on the current session: a live row, which a gray row can share a name with.
                 set -l i 0
                 for r in $model
                     set i (math $i + 1)
@@ -1873,7 +1891,7 @@ function __tcz_landing --argument-names mode client --description 'the landing a
                 test $sel -lt 0; and set sel 0          # an empty list: no row, never -1
             end
             if set -q shown[1]
-                # The older row was opened: the pointer goes to the first project it revealed.
+                # A gray row was opened: the pointer goes to the first project it revealed.
                 set -l i 0
                 for r in $model
                     set i (math $i + 1)
@@ -1964,17 +1982,20 @@ function __tcz_landing --argument-names mode client --description 'the landing a
             case timeout
                 set stale 1
             case up
-                test $sel -gt 0; and set sel (math $sel - 1)
+                # Moves wrap around the ends; page keys stop at them.
+                test $n -gt 0; and set sel (math "($sel - 1 + $n) % $n")
             case down
-                test $sel -lt (math $n - 1); and set sel (math $sel + 1)
+                test $n -gt 0; and set sel (math "($sel + 1) % $n")
             case pgup
                 # A page is one frame height (rows - 3) less one row.
                 set sel (math "max(0, $sel - max(1, $rows - 4))")
             case pgdn
                 test $n -gt 0; and set sel (math "min($n - 1, $sel + max(1, $rows - 4))")
             case enter r n
-                if test $tok = enter; and test "$row[2]" = older
-                    set all --all
+                if test $tok = enter; and contains -- "$row[2]" inactive older
+                    # A row that folds projects away: open it, one level per row.
+                    set depth --open
+                    test "$row[2]" = older; and set depth --all
                     set shown (string split -f1 \t -- $model)
                     set stale 1
                     continue
@@ -2001,7 +2022,7 @@ function __tcz_landing --argument-names mode client --description 'the landing a
                 set -l others (tmux list-clients -t "=$self" -F '#{client_name}' 2>/dev/null)
                 test (count $others) -eq 0; and tmux kill-session -t "=$self" 2>/dev/null
             case kill
-                # Live rows only: a project or the older row has no session to kill.
+                # Live rows only: a project, the inactive row or the older row has no session to kill.
                 test -n "$row[1]"; and not contains -- "$row[2]" $__tcz_landing_idle_categories; or continue
                 printf '\e[2;1H\e[K\e[1;38;5;208m  kill %s ?  (y/n)\e[0m' "$row[1]"
                 set -g __tcz_pe_force 1       # the prompt overwrote the legend
@@ -2143,19 +2164,17 @@ function __tcz_popup_truncate --argument-names text width --description 'truncat
     echo -- "$out$rst…"
 end
 
-function __tcz_popup_list_row --argument-names listwidth sel current row --description 'pure: one chooser row, exactly <listwidth> columns, between its section'"'"'s rail and a right rail two columns in: orange beside a live claude session, gold in a directory box, gray for the older row, green in general. <sel> = 1: the ▐ pointer in its section'"'"'s color, on a band that stops before the right rail. <current>: the session marked [current].'
+function __tcz_popup_list_row --argument-names listwidth sel current row --description 'pure: one chooser row, exactly <listwidth> columns, between its section'"'"'s rail and a right rail two columns in: green in general, orange in the claude section, gray for the inactive and older rows. <sel> = 1: the ▐ pointer in its section'"'"'s color, on a band that stops before the right rail. <current>: the session marked [current].'
     set -l f (string split -m 4 \t -- "$row")
     set -l name "$f[1]"; set -l cat "$f[2]"; set -l att "$f[3]"; set -l disp "$f[5]"
     # Section color (rail, pointer) and right-rail color; the text stops three columns short: a gap, the right rail, a blank.
-    set -l sc 208; set -l rc 178; set -l textw (math $listwidth - 5)
+    set -l sc 208; set -l rc 208; set -l textw (math $listwidth - 5)
     if test "$cat" = general
         set sc 2; set rc 2
-    else if test "$cat" = claude
-        set rc 208
-    else if test "$cat" = older
+    else if contains -- "$cat" older inactive
         set rc 245
     end
-    # Only a live row can be current: the older row and an idle project are no session.
+    # Only a live row can be current: the inactive and older rows and an idle project are no session.
     set -l iscur 0
     test -n "$current"; and test "$name" = "$current"; and not contains -- "$cat" $__tcz_landing_idle_categories; and set iscur 1
     set -l mk ''
@@ -2179,14 +2198,14 @@ function __tcz_popup_list_row --argument-names listwidth sel current row --descr
     set -l pad (math $namespace - (string length --visible -- "$shown"))
     test $pad -lt 0; and set pad 0
     set -l pads (string repeat -n $pad ' ')
-    # Idle projects are muted (the name, then its age), the older row gray, the current session yellow.
+    # Idle projects are muted (the name, then its age), the inactive and older rows gray, the current session yellow.
     set -l text "$shown"
     if contains -- "$cat" $__tcz_landing_groups
         set -l nl (string length -- (string replace -r ' · [^·]*$' '' -- "$disp"))
         set -l nm (string sub -l $nl -- "$shown")
         set -l age (string sub -s (math $nl + 1) -- "$shown")
         set text (printf '\e[38;5;247m%s\e[38;5;243m%s\e[39m' "$nm" "$age")
-    else if test "$cat" = older
+    else if contains -- "$cat" older inactive
         set text (printf '\e[38;5;247m%s\e[39m' "$shown")
     else if test $iscur -eq 1
         set text (printf '\e[38;5;179m%s\e[39m' "$shown")
@@ -2203,26 +2222,19 @@ function __tcz_popup_list_row --argument-names listwidth sel current row --descr
     printf '%s%s%s%s \e[0m\e[38;5;%sm│\e[0m \n' "$lead" "$text" "$pads" "$mkpart" $rc
 end
 
-function __tcz_popup_list_lines --argument-names listwidth selidx current --description 'landing rows (stdin) -> the chooser list, every line <listwidth> wide: the claude section (live sessions, a box per directory, the older box), then general; a right rail beside every section and box, no bottom borders. Pointer on row #<selidx> (-1: none); <current> marked. Records each drawn row, its line and the first line its window keeps in __tcz_pl_row, __tcz_pl_line and __tcz_pl_first.'
+function __tcz_popup_list_lines --argument-names listwidth selidx current --description 'landing rows (stdin) -> the chooser list, every line <listwidth> wide: general, then the claude section (live sessions, a box per directory, the gray inactive or older box); a right rail beside every section and box, no bottom borders. Pointer on row #<selidx> (-1: none); <current> marked. Records each drawn row, its line and the first line its window keeps in __tcz_pl_row, __tcz_pl_line and __tcz_pl_first.'
     test -n "$listwidth"; and test "$listwidth" -gt 0 2>/dev/null; or set listwidth 30
     test -n "$selidx"; or set selidx 0
     set -g __tcz_pl_row; set -g __tcz_pl_line; set -g __tcz_pl_first
-    # A rail ends at its last row; only the older box's runs one row further, before general.
-    set -l gap (string repeat -n (math "max(0, $listwidth - 3)") ' ')
-    set -l oldrail (printf '\e[38;5;208m│\e[0m%s\e[38;5;245m│\e[0m ' "$gap")
     set -l sect ''; set -l box ''; set -l n 0; set -l idx 0
     while read -l row
         set -l f (string split -m 4 \t -- $row)
         test (count $f) -ge 5; or continue
-        # Sections: general, else claude. Boxes: an idle project's group, and the older row's own.
+        # Sections: general, else claude. Boxes: an idle project's group, and the inactive or older row's own.
         set -l rsect claude; set -l rbox $f[2]
         test "$f[2]" = general; and set rsect general
         contains -- "$f[2]" claude general; and set rbox ''
         set -l first 0
-        if test "$box" = older; and test "$rbox" != older
-            printf '%s\n' "$oldrail"
-            set n (math $n + 1)
-        end
         if test "$rsect" != "$sect"
             set -l c 208
             test $rsect = general; and set c 2
@@ -2241,8 +2253,8 @@ function __tcz_popup_list_lines --argument-names listwidth selidx current --desc
         end
         if test -n "$rbox"; and test "$rbox" != "$box"
             # The box rule runs from the rail's gap to the ╮ two columns in, the name centered in it.
-            set -l c 178; set -l word " $rbox "
-            if test "$rbox" = older
+            set -l c 208; set -l word " $rbox "
+            if contains -- "$rbox" older inactive
                 set c 245; set word ''
             end
             set -l span (math "max(0, $listwidth - 4)")
@@ -2263,9 +2275,6 @@ function __tcz_popup_list_lines --argument-names listwidth selidx current --desc
         test $first -gt 0; or set first $n
         set -a __tcz_pl_row "$row"; set -a __tcz_pl_line $n; set -a __tcz_pl_first $first
         set idx (math $idx + 1)
-    end
-    if test "$box" = older
-        printf '%s\n' "$oldrail"
     end
 end
 
