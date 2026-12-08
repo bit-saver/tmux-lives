@@ -115,7 +115,7 @@ set -l FXF $FX[1..4] (printf 'inactive\tinactive\t0\tprojects 1 · workspace 1 �
 set -l LF (printf '%s\n' $FXF | __tcz_popup_list_lines 40 -1 '')
 set -l lfrule (string match -q -- '*1;38;5;245m*' $LF[7]; and echo 1; or echo 0)
 set -l lfrow (string match -q -- '*38;5;247m▸ inactive (5)*' $LF[8]; and echo 1; or echo 0)
-t "v4 list: folded, 8 lines -- the inactive box's wordless bold gray rule, then its row in gray 247 with a gray right rail, and nothing after it" "8 │ "(string repeat -n 36 ─)"╮  $lfrule $lfrow 245│" "$(count $LF) $(vis $LF[7]) $(__tcp_cell $LF[8] 39)"
+t "v4 list: folded, 8 lines -- the inactive box's wordless bold gray rule, then its row in gray 247 with a gray right rail, and nothing after it" "8 │ "(string repeat -n 36 ─)"╮  1 1 245│" "$(count $LF) $(vis $LF[7]) $lfrule $lfrow $(__tcp_cell $LF[8] 39)"
 ```
 
 (`__tcp_cell` must still be defined here; move its `functions -e` if needed.) Extend the "only a live row is current" assertion with a fifth case and expect `"0 0 0 1 1"`:
@@ -124,7 +124,7 @@ t "v4 list: folded, 8 lines -- the inactive box's wordless bold gray rule, then 
 set -l cgI (__tcp_iscur (vis (__tcz_popup_list_row 40 0 inactive (printf 'inactive\tinactive\t0\tolder 3\t▸ inactive (3)'))))
 ```
 
-placed after `cgO`, with the description saying "not the inactive row (a session named inactive is current)".
+placed after `cgO` (the actual value reads `"$cgO $cgI $cgP $cgL $cgB"`), with the description saying "not the inactive row (a session named inactive is current)".
 
 Reorder the paint fixture `BM` (line ~392) to the model's order — `g1`, `g2`, `cp`, `pi` — and adjust what depends on it: "the claude rule on row 4" becomes the general rule on row 4, and the switcher call keeps the pointer on `g1` with `g2` current (`__tcz_landing_paint 0 30 100 0 switch g2 -- $BM`).
 
