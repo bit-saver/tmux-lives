@@ -1384,15 +1384,15 @@ function __tcz_claude_project_cache --description 'pure: path to the discovery c
 end
 
 # The discovery cache's first line. A cache without it is ignored whole: its rows mean something else.
-set -g __tcz_proj_cache_head '# tmux-lives projects v2'
+set -g __tcz_proj_cache_head '# tmux-lives projects v3'
 
-function __tcz_claude_projects --description 'lines "folder\tmtime" (epoch seconds), newest first: one per existing Claude project, from interactive conversations only ("entrypoint":"cli", or none in older files) -- the cwd of each directory'"'"'s newest such transcript, mapped by __tcz_claude_project_of. Cached in __tcz_claude_project_cache; a directory is re-read only when its newest transcript changed. Never fails over a cache write.'
+function __tcz_claude_projects --description 'lines "folder\tdate" (epoch seconds), newest first: one per existing Claude project. A directory counts through its interactive conversations (entrypoint cli, or none) holding a typed prompt; its date is their newest last turn, its folder that one'"'"'s cwd via __tcz_claude_project_of. Cached in __tcz_claude_project_cache: a directory is re-read only when its newest transcript changed. Never fails over a cache write.'
     set -l root (__tcz_claude_projects_dir)
     set -l cache (__tcz_claude_project_cache)
     set -l TAB (printf '\t')
 
-    # Rows: dir, its newest transcript's mtime (the key), the newest interactive one's mtime, that one's cwd.
-    set -l cdirs; set -l ckeys; set -l cias; set -l ccwds
+    # Rows: dir, its newest transcript's mtime (the key), the directory's date, that conversation's cwd.
+    set -l cdirs; set -l ckeys; set -l cdates; set -l ccwds
     if test -r "$cache"
         set -l head 1
         while read -l line
@@ -1403,7 +1403,7 @@ function __tcz_claude_projects --description 'lines "folder\tmtime" (epoch secon
             end
             set -l f (string split -m 3 $TAB -- $line)
             test (count $f) -eq 4; or continue
-            set -a cdirs $f[1]; set -a ckeys $f[2]; set -a cias $f[3]; set -a ccwds $f[4]
+            set -a cdirs $f[1]; set -a ckeys $f[2]; set -a cdates $f[3]; set -a ccwds $f[4]
         end < $cache
     end
 
@@ -1418,9 +1418,9 @@ function __tcz_claude_projects --description 'lines "folder\tmtime" (epoch secon
     set -l below '^('(string join '|' -- (string replace -ra '[^A-Za-z0-9]' '-' -- $__tcz_generic_trees))')-'
 
     # One row per source directory, project or not: that is what gets cached, so a
-    # directory with no interactive conversation is not re-read until it changes.
+    # directory with no conversation that counts is not re-read until it changes.
     # <changed>: a re-read happened, or the directory set itself moved.
-    set -l ddirs; set -l dkeys; set -l dias; set -l dcwds
+    set -l ddirs; set -l dkeys; set -l ddates; set -l dcwds
     set -l changed 0
     for dir in $root/*/
         set dir (string replace -r '/+$' '' -- $dir)
@@ -1429,53 +1429,89 @@ function __tcz_claude_projects --description 'lines "folder\tmtime" (epoch secon
         string match -qr -- $below $base; and continue
         # Pair each transcript with its mtime as it is read: `path mtime` prints nothing for a
         # dangling symlink or a file that just vanished, which would shift two parallel lists.
-        set -l files; set -l mtimes
+        set -l pairs; set -l key ''
         for f in $dir/*.jsonl
             set -l m (path mtime -- $f)
             test -n "$m"; or continue
-            set -a files $f; set -a mtimes $m
-        end
-        test (count $files) -gt 0; or continue
-        set -l key $mtimes[1]
-        for m in $mtimes
-            test "$m" -gt "$key"; and set key $m
-        end
-
-        set -l idx (contains -i -- "$dir" $cdirs)
-        set -l ia ''; set -l cwd ''
-        if test -n "$idx"; and test "$ckeys[$idx]" = "$key"
-            set ia $cias[$idx]; set cwd $ccwds[$idx]
-        else
-            set changed 1
-            # The only fork here: one awk reads every transcript up to its first cwd line and
-            # prints "file\tcwd" for the interactive ones. getline, not awk's main loop: a file
-            # that cannot be read is skipped, where the main loop would abort the whole run.
-            set -l hits (awk '
-                BEGIN {
-                    for (i = 1; i < ARGC; i++) {
-                        f = ARGV[i]
-                        while ((getline line < f) > 0) {
-                            if (index(line, "\"cwd\":\"") == 0) continue
-                            e = ""
-                            if (match(line, /"entrypoint":"[^"]*"/)) e = substr(line, RSTART + 14, RLENGTH - 15)
-                            if (e == "" || e == "cli") {
-                                match(line, /"cwd":"[^"]*"/)
-                                print f "\t" substr(line, RSTART + 7, RLENGTH - 8)
-                            }
-                            break
-                        }
-                        close(f)
-                    }
-                }' $files)
-            for hit in $hits
-                set -l h (string split -m 1 $TAB -- $hit)
-                set -l k (contains -i -- "$h[1]" $files)
-                test -n "$k"; or continue
-                test -n "$ia"; and test "$mtimes[$k]" -le "$ia"; and continue
-                set ia $mtimes[$k]; set cwd "$h[2]"
+            set -a pairs $m $f
+            if test -z "$key"; or test "$m" -gt "$key"
+                set key $m
             end
         end
-        set -a ddirs $dir; set -a dkeys $key; set -a dias "$ia"; set -a dcwds "$cwd"
+        test -n "$key"; or continue
+
+        set -l idx (contains -i -- "$dir" $cdirs)
+        set -l date ''; set -l cwd ''
+        if test -n "$idx"; and test "$ckeys[$idx]" = "$key"
+            set date $cdates[$idx]; set cwd $ccwds[$idx]
+        else
+            set changed 1
+            # The only fork here: one awk reads this directory's transcripts, newest mtime first, and
+            # prints "date\tcwd" for the dated conversation that is newest. getline, not awk's main
+            # loop: a file that cannot be read is skipped, where the main loop would abort the run.
+            set -l hit (awk '
+                # "YYYY-MM-DDTHH:MM:SS" (UTC) -> epoch seconds: days from civil, for an awk with no mktime
+                function epoch(ts,    y, m, d, era, yoe, doy, doe) {
+                    y = substr(ts, 1, 4) + 0; m = substr(ts, 6, 2) + 0; d = substr(ts, 9, 2) + 0
+                    if (m <= 2) y--
+                    era = int(y / 400); yoe = y - era * 400
+                    doy = int((153 * (m > 2 ? m - 3 : m + 9) + 2) / 5) + d - 1
+                    doe = yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy
+                    return (era * 146097 + doe - 719468) * 86400 + substr(ts, 12, 2) * 3600 + substr(ts, 15, 2) * 60 + substr(ts, 18, 2)
+                }
+                BEGIN {
+                    n = int((ARGC - 1) / 2); best = -1; bestcwd = ""
+                    for (k = 0; k < n; k++) {
+                        # The unread file with the newest mtime; a date is never later than its
+                        # file, so once a file is older than the best date the rest cannot win.
+                        bi = 0
+                        for (i = 1; i < ARGC; i += 2) if (!(i in done) && (bi == 0 || ARGV[i] + 0 > ARGV[bi] + 0)) bi = i
+                        done[bi] = 1; mt = ARGV[bi] + 0; f = ARGV[bi + 1]
+                        if (mt < best) break
+                        cwd = ""; typed = 0; last = ""
+                        while ((getline line < f) > 0) {
+                            if (cwd == "" && index(line, "\"cwd\":\"")) {
+                                e = ""
+                                if (match(line, /"entrypoint":"[^"]*"/)) e = substr(line, RSTART + 14, RLENGTH - 15)
+                                if (e != "" && e != "cli") break
+                                match(line, /"cwd":"[^"]*"/)
+                                cwd = substr(line, RSTART + 7, RLENGTH - 8)
+                            }
+                            u = index(line, "\"type\":\"user\"")
+                            if (!u && !index(line, "\"type\":\"assistant\"")) continue
+                            if (match(line, /"timestamp":"[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]/)) {
+                                ts = substr(line, RSTART + 13, 19)
+                                if (ts > last) last = ts
+                            }
+                            # A typed prompt: not meta, its text (a string, or a list text item beside no
+                            # tool result) opening with neither a wrapper tag nor an interrupt notice.
+                            if (typed || !u || index(line, "\"isMeta\":true")) continue
+                            p = index(line, "\"message\":{\"role\":\"user\",\"content\":")
+                            if (!p) continue
+                            rest = substr(line, p + 35)
+                            if (substr(rest, 1, 1) == "[") {
+                                if (index(rest, "\"type\":\"tool_result\"")) continue
+                                q = index(rest, "\"type\":\"text\",\"text\":\"")
+                                if (!q) continue
+                                rest = substr(rest, q + 21)
+                            }
+                            if (substr(rest, 1, 1) != "\"") continue
+                            if (substr(rest, 2, 1) != "<" && substr(rest, 2, 20) != "[Request interrupted") typed = 1
+                        }
+                        close(f)
+                        if (cwd == "" || !typed) continue
+                        when = (last == "") ? mt : epoch(last)
+                        if (when > mt) when = mt
+                        if (when > best) { best = when; bestcwd = cwd }
+                    }
+                    if (best >= 0) print best "\t" bestcwd
+                }' $pairs)
+            if test -n "$hit"
+                set -l h (string split -m 1 $TAB -- $hit)
+                set date $h[1]; set cwd "$h[2]"
+            end
+        end
+        set -a ddirs $dir; set -a dkeys $key; set -a ddates "$date"; set -a dcwds "$cwd"
     end
     test (count $ddirs) -eq (count $cdirs); or set changed 1
 
@@ -1492,7 +1528,7 @@ function __tcz_claude_projects --description 'lines "folder\tmtime" (epoch secon
                 set -l i 0
                 for d in $ddirs
                     set i (math $i + 1)
-                    printf '%s\t%s\t%s\t%s\n' $d $dkeys[$i] "$dias[$i]" "$dcwds[$i]"
+                    printf '%s\t%s\t%s\t%s\n' $d $dkeys[$i] "$ddates[$i]" "$dcwds[$i]"
                 end
             end > $tmp
             if mv $tmp "$cache" 2>/dev/null
@@ -1505,7 +1541,7 @@ function __tcz_claude_projects --description 'lines "folder\tmtime" (epoch secon
 
     # Each conversation's folder -> its project (__tcz_claude_project_of); dedupe,
     # keeping the newest; drop a project whose folder no longer exists.
-    set -l ufolders; set -l umtimes
+    set -l ufolders; set -l udates
     set -l i 0
     for cwd in $dcwds
         set i (math $i + 1)
@@ -1514,9 +1550,9 @@ function __tcz_claude_projects --description 'lines "folder\tmtime" (epoch secon
         test -n "$proj"; and test -d "$proj"; or continue
         set -l j (contains -i -- "$proj" $ufolders)
         if test -n "$j"
-            test "$dias[$i]" -gt "$umtimes[$j]"; and set umtimes[$j] $dias[$i]
+            test "$ddates[$i]" -gt "$udates[$j]"; and set udates[$j] $ddates[$i]
         else
-            set -a ufolders $proj; set -a umtimes $dias[$i]
+            set -a ufolders $proj; set -a udates $ddates[$i]
         end
     end
 
@@ -1525,7 +1561,7 @@ function __tcz_claude_projects --description 'lines "folder\tmtime" (epoch secon
     set -l i 0
     for folder in $ufolders
         set i (math $i + 1)
-        set -a rows "$folder$TAB$umtimes[$i]"
+        set -a rows "$folder$TAB$udates[$i]"
     end
     printf '%s\n' $rows | sort -t\t -k2,2nr
 end
@@ -1626,7 +1662,7 @@ function __tcz_landing_model --argument-names self --description '__tcz_landing_
     end
     set -l after (__tcz_landing_older_after)
     set -l now
-    set -l pf; set -l pm; set -l pa           # each listed project's folder, transcript mtime and age
+    set -l pf; set -l pm; set -l pa           # each listed project's folder, date and age
     set -l nold 0
     for line in $disc
         set -l f (string split -m 1 $TAB -- $line)

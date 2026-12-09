@@ -112,6 +112,23 @@ function fresh_server --description 'kill the test server, wait until it is gone
     functions -q __tcz_tmux_flush; and __tcz_tmux_flush
 end
 
+function __tcg_conv_lines --argument-names cwd when entry --description 'two transcript lines: an interactive conversation in <cwd> with one typed prompt and its reply, both stamped <when> (a GNU date expression, default now). <entry>: the entrypoint (default cli; - leaves the field out)'
+    test -n "$when"; or set when now
+    test -n "$entry"; or set entry cli
+    set -l ts (date -u -d "$when" +%Y-%m-%dT%H:%M:%S.000Z)
+    set -l ep "\"entrypoint\":\"$entry\","
+    test "$entry" = -; and set ep ''
+    printf '{"type":"user","message":{"role":"user","content":"hello"},"timestamp":"%s",%s"cwd":"%s"}\n' $ts "$ep" $cwd
+    printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"hi"}]},"timestamp":"%s"}\n' $ts
+end
+function __tcg_conv --argument-names file cwd when entry --description 'write <file> as __tcg_conv_lines <cwd> <when> <entry> and set its mtime to <when>, so a fixture'"'"'s date and mtime agree unless a test moves one'
+    test -n "$when"; or set when now
+    # One clock read for both: two reads of a relative <when> can straddle a second.
+    set -l at @(date -u -d "$when" +%s)
+    __tcg_conv_lines $cwd $at $entry > $file
+    touch -d $at $file
+end
+
 # ---------------------------------------------------------------------
 # Pure-ish: __tcz_pane_is_claude (cmd fast-path + sh/comm fallback)
 # ---------------------------------------------------------------------
@@ -9790,20 +9807,19 @@ cleanup
 set -l pj $tmux_lives_claude_projects_dir
 rm -rf $pj; mkdir -p $pj/-a $pj/-b $pj/-gone /tmp/tcz-proj-a-$fish_pid /tmp/tcz-proj-b-$fish_pid
 rm -f $tmux_lives_project_cache
-printf '{"type":"summary"}\n{"cwd":"/tmp/tcz-proj-a-%s","x":1}\n' $fish_pid > $pj/-a/s1.jsonl
-printf '{"cwd":"/tmp/tcz-proj-b-%s"}\n' $fish_pid > $pj/-b/s1.jsonl
-printf '{"cwd":"/tmp/tcz-proj-gone-%s"}\n' $fish_pid > $pj/-gone/s1.jsonl
+begin; printf '{"type":"summary"}\n'; __tcg_conv_lines /tmp/tcz-proj-a-$fish_pid '2 hours ago' -; end > $pj/-a/s1.jsonl
 touch -d '2 hours ago' $pj/-a/s1.jsonl
-touch -d '1 hour ago' $pj/-b/s1.jsonl
+__tcg_conv $pj/-b/s1.jsonl /tmp/tcz-proj-b-$fish_pid '1 hour ago' -
+__tcg_conv $pj/-gone/s1.jsonl /tmp/tcz-proj-gone-$fish_pid now -
 set -l rows (__tcz_claude_projects)
 t "projects: gone folder dropped" 2 (count $rows)
 t "projects: newest first" "/tmp/tcz-proj-b-$fish_pid" (string split -f1 \t -- $rows[1])
 t "projects: cwd read past a non-cwd first line" "/tmp/tcz-proj-a-$fish_pid" (string split -f1 \t -- $rows[2])
 set -l pjrows (cat $tmux_lives_project_cache | string match -v -- '#*')
 set -l pjhead (head -n 1 $tmux_lives_project_cache)
-t "projects: cache written, one row per directory under its v2 header" "3 # tmux-lives projects v2" "$(count $pjrows) $pjhead"
+t "projects: cache written, one row per directory under its v3 header" "3 # tmux-lives projects v3" "$(count $pjrows) $pjhead"
 # s2 is written now, an hour newer than s1, so -b's newest mtime changes
-printf '{"cwd":"/tmp/tcz-proj-a-%s"}\n' $fish_pid > $pj/-b/s2.jsonl
+__tcg_conv $pj/-b/s2.jsonl /tmp/tcz-proj-a-$fish_pid now -
 set -l rows2 (__tcz_claude_projects)
 t "projects: newer transcript re-read" "/tmp/tcz-proj-a-$fish_pid" (string split -f1 \t -- $rows2[1])
 t "projects: deduped by folder" 1 (count $rows2)
@@ -9839,21 +9855,20 @@ rm -rf $pj $dv; rm -f $tmux_lives_project_cache
 mkdir -p $pj/-mixed $pj/-headless $pj/-wt $pj/-sub $pj/-gen $pj/-tmp $pj/-var-folders-xx-T $pj/-private-var-folders-xx-T
 mkdir -p $dv/a $dv/b $dv/c $dv/e $dv/repo/.git/worktrees/w1 $dv/repo/src/deep $dv/w1
 printf 'gitdir: %s/repo/.git/worktrees/w1\n' $dv > $dv/w1/.git
-printf '{"type":"summary"}\n{"entrypoint":"cli","cwd":"%s/a"}\n' $dv > $pj/-mixed/old.jsonl
-printf '{"entrypoint":"sdk-cli","cwd":"%s/b"}\n' $dv > $pj/-mixed/new.jsonl
-printf '{"entrypoint":"sdk-py","cwd":"%s/c"}\n' $dv > $pj/-headless/1.jsonl
-printf '{"entrypoint":"claude-desktop","cwd":"%s/c"}\n' $dv > $pj/-headless/2.jsonl
-printf '{"entrypoint":"claude-vscode","cwd":"%s/c"}\n' $dv > $pj/-headless/3.jsonl
-printf '{"entrypoint":"cli","cwd":"%s/w1"}\n' $dv > $pj/-wt/s.jsonl
-printf '{"cwd":"%s/repo/src/deep"}\n' $dv > $pj/-sub/s.jsonl
-printf '{"entrypoint":"cli","cwd":"/tmp"}\n' > $pj/-gen/s.jsonl
-printf '{"entrypoint":"cli","cwd":"%s/e"}\n' $dv > $pj/-tmp/s.jsonl
-printf '{"entrypoint":"cli","cwd":"%s/e"}\n' $dv > $pj/-var-folders-xx-T/s.jsonl
-printf '{"entrypoint":"cli","cwd":"%s/e"}\n' $dv > $pj/-private-var-folders-xx-T/s.jsonl
-touch -d '3 hours ago' $pj/-mixed/old.jsonl
-touch -d '1 hour ago' $pj/-mixed/new.jsonl
-touch -d '2 hours ago' $pj/-wt/s.jsonl
-touch -d '4 hours ago' $pj/-sub/s.jsonl
+# One clock read for old.jsonl's date and mtime: the age assertion below compares the two.
+set -l dvat @(date -u -d '3 hours ago' +%s)
+begin; printf '{"type":"summary"}\n'; __tcg_conv_lines $dv/a $dvat cli; end > $pj/-mixed/old.jsonl
+touch -d $dvat $pj/-mixed/old.jsonl
+__tcg_conv $pj/-mixed/new.jsonl $dv/b '1 hour ago' sdk-cli
+__tcg_conv $pj/-headless/1.jsonl $dv/c now sdk-py
+__tcg_conv $pj/-headless/2.jsonl $dv/c now claude-desktop
+__tcg_conv $pj/-headless/3.jsonl $dv/c now claude-vscode
+__tcg_conv $pj/-wt/s.jsonl $dv/w1 '2 hours ago' cli
+__tcg_conv $pj/-sub/s.jsonl $dv/repo/src/deep '4 hours ago' -
+__tcg_conv $pj/-gen/s.jsonl /tmp now cli
+__tcg_conv $pj/-tmp/s.jsonl $dv/e now cli
+__tcg_conv $pj/-var-folders-xx-T/s.jsonl $dv/e now cli
+__tcg_conv $pj/-private-var-folders-xx-T/s.jsonl $dv/e now cli
 set -g __tcg_dvawk /tmp/tcz-dv-awk-$fish_pid
 rm -f $__tcg_dvawk
 function awk --description 'test recorder: count discovery awk runs'
@@ -9878,28 +9893,25 @@ t "discovery: one awk per directory read cold, none warm; the /tmp and var-folde
 t "discovery (non-regression): a warm call returns the same rows" "$dvrows" "$dvrows2"
 set -l dvtmprow (string match -- "$pj/-tmp"\t'*' < $tmux_lives_project_cache)
 set -l dvhead (head -n 1 $tmux_lives_project_cache)
-t "discovery: the cache opens with its v2 header and has no row for the skipped directory" "# tmux-lives projects v2|" "$dvhead|$dvtmprow"
+t "discovery: the cache opens with its v3 header and has no row for the skipped directory" "# tmux-lives projects v3|" "$dvhead|$dvtmprow"
 
-# A cache without the v2 header is discarded whole, even rows whose key still matches. The two
-# 4-field rows are what test the header gate (a 3-field row fails the field count anyway); the
-# 3-field row is the real pre-v2 shape and comes first, so a gate that swallows line 1 is caught too.
+# A cache under another header is discarded whole, even rows whose key still matches: a real v2
+# cache, every row 4 fields with the key right, so only the header can turn it away.
 rm -rf $pj; rm -f $tmux_lives_project_cache
 mkdir -p $pj/-old1 $pj/-old2 $pj/-old3 $dv/r1 $dv/r2 $dv/r3 $dv/wrong
-printf '{"cwd":"%s/r1"}\n' $dv > $pj/-old1/s.jsonl
-printf '{"cwd":"%s/r2"}\n' $dv > $pj/-old2/s.jsonl
-printf '{"cwd":"%s/r3"}\n' $dv > $pj/-old3/s.jsonl
-touch -d '1 hour ago' $pj/-old1/s.jsonl
-touch -d '2 hours ago' $pj/-old2/s.jsonl
-touch -d '3 hours ago' $pj/-old3/s.jsonl
+__tcg_conv $pj/-old1/s.jsonl $dv/r1 '1 hour ago' -
+__tcg_conv $pj/-old2/s.jsonl $dv/r2 '2 hours ago' -
+__tcg_conv $pj/-old3/s.jsonl $dv/r3 '3 hours ago' -
 set -l dvm1 (path mtime -- $pj/-old1/s.jsonl)
 set -l dvm2 (path mtime -- $pj/-old2/s.jsonl)
 set -l dvm3 (path mtime -- $pj/-old3/s.jsonl)
-printf '%s\t%s\t%s\n' $pj/-old3 $dvm3 $dv/wrong > $tmux_lives_project_cache
+printf '# tmux-lives projects v2\n' > $tmux_lives_project_cache
 printf '%s\t%s\t%s\t%s\n' $pj/-old1 $dvm1 $dvm1 $dv/wrong >> $tmux_lives_project_cache
 printf '%s\t%s\t%s\t%s\n' $pj/-old2 $dvm2 $dvm2 $dv/wrong >> $tmux_lives_project_cache
+printf '%s\t%s\t%s\t%s\n' $pj/-old3 $dvm3 $dvm3 $dv/wrong >> $tmux_lives_project_cache
 set -l dvold (__tcz_claude_projects | string split -f1 \t)
 set -l dvhead2 (head -n 1 $tmux_lives_project_cache)
-t "discovery: a cache without the v2 header is discarded whole, even 4-field rows whose key matches" "$dv/r1 $dv/r2 $dv/r3|# tmux-lives projects v2" "$dvold|$dvhead2"
+t "discovery: a v2 cache is discarded whole, even rows whose key matches" "$dv/r1 $dv/r2 $dv/r3|# tmux-lives projects v3" "$dvold|$dvhead2"
 
 # A group root is no project; directories named after a group root or $HOME are never read.
 rm -rf $pj; rm -f $tmux_lives_project_cache
@@ -9910,10 +9922,10 @@ begin
     set -l dvslug_root (string replace -ra '[^A-Za-z0-9]' '-' -- $HOME/projects)
     set -l dvslug_home (string replace -ra '[^A-Za-z0-9]' '-' -- $HOME)
     mkdir -p $pj/-groot $pj/$dvslug_root $pj/$dvslug_home $pj/-work
-    printf '{"cwd":"%s/projects"}\n' $HOME > $pj/-groot/s.jsonl
-    printf '{"cwd":"%s/projects/p1"}\n' $HOME > $pj/$dvslug_root/s.jsonl
-    printf '{"cwd":"%s/projects/p1"}\n' $HOME > $pj/$dvslug_home/s.jsonl
-    printf '{"cwd":"%s/Work/w1"}\n' $HOME > $pj/-work/s.jsonl
+    __tcg_conv $pj/-groot/s.jsonl $HOME/projects now -
+    __tcg_conv $pj/$dvslug_root/s.jsonl $HOME/projects/p1 now -
+    __tcg_conv $pj/$dvslug_home/s.jsonl $HOME/projects/p1 now -
+    __tcg_conv $pj/-work/s.jsonl $HOME/Work/w1 now -
     set dvgr (__tcz_claude_projects | string split -f1 \t)
 end
 t "discovery: a group root is no project; directories named after it or \$HOME are never read" "$dv/home/Work/w1" "$dvgr"
@@ -9921,9 +9933,8 @@ t "discovery: a group root is no project; directories named after it or \$HOME a
 # An unreadable transcript is skipped; the others in its directory still count.
 rm -rf $pj; rm -f $tmux_lives_project_cache
 mkdir -p $pj/-locked $dv/d
-printf '{"entrypoint":"cli","cwd":"%s/d"}\n' $dv > $pj/-locked/b.jsonl
-printf '{"entrypoint":"cli","cwd":"%s/e"}\n' $dv > $pj/-locked/a.jsonl
-touch -d '5 hours ago' $pj/-locked/b.jsonl
+__tcg_conv $pj/-locked/b.jsonl $dv/d '5 hours ago' cli
+__tcg_conv $pj/-locked/a.jsonl $dv/e now cli
 chmod 000 $pj/-locked/a.jsonl
 if test -r $pj/-locked/a.jsonl
     echo "SKIP: discovery's unreadable transcript needs a non-root run"
@@ -9937,17 +9948,84 @@ chmod 600 $pj/-locked/a.jsonl
 rm -rf $pj; rm -f $tmux_lives_project_cache
 mkdir -p $pj/-dangle $dv/g
 ln -s $dv/nowhere.jsonl $pj/-dangle/a-dangling.jsonl
-printf '{"entrypoint":"cli","cwd":"%s/g"}\n' $dv > $pj/-dangle/b.jsonl
-printf '{"entrypoint":"sdk-cli","cwd":"%s/c"}\n' $dv > $pj/-dangle/c.jsonl
-printf '{"entrypoint":"cli","cwd":"%s/g"}\n' $dv > $pj/-dangle/d.jsonl
-touch -d '5 hours ago' $pj/-dangle/b.jsonl
-touch -d '1 hour ago' $pj/-dangle/c.jsonl
-touch -d '6 hours ago' $pj/-dangle/d.jsonl
+__tcg_conv $pj/-dangle/b.jsonl $dv/g '5 hours ago' cli
+__tcg_conv $pj/-dangle/c.jsonl $dv/c '1 hour ago' sdk-cli
+__tcg_conv $pj/-dangle/d.jsonl $dv/g '6 hours ago' cli
 set -l dgrows (__tcz_claude_projects 2>$dv/dg.err)
 set -l dgerr (cat $dv/dg.err | count)
 set -l dgrow (string split \t -- $dgrows[1])
 set -l dgwant (path mtime -- $pj/-dangle/b.jsonl)
 t "discovery: a dangling transcript symlink shifts nothing: the project's age is its newest interactive conversation, with no stderr" "$dv/g $dgwant 0" "$dgrow[1] $dgrow[2] $dgerr"
+
+# --- chooser v4: a project needs a typed prompt, and is dated by its last turn ---
+rm -rf $pj; rm -f $tmux_lives_project_cache
+set -l tpts (date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%S.000Z)
+set -l tpnames str img meta cmd intr tool note reply
+function __tcg_tp --argument-names name line --description 'fixture <name>: a transcript whose first line carries the cwd and whose only other line is <line>'
+    mkdir -p $tmux_lives_claude_projects_dir/-$name $__tcg_tp_root/$name
+    printf '{"type":"system","entrypoint":"cli","cwd":"%s/%s"}\n%s\n' $__tcg_tp_root $name $line > $tmux_lives_claude_projects_dir/-$name/s.jsonl
+end
+set -g __tcg_tp_root $dv/tp
+__tcg_tp str '{"type":"user","message":{"role":"user","content":"fix the bug"},"timestamp":"'$tpts'"}'
+__tcg_tp img '{"type":"user","message":{"role":"user","content":[{"type":"image","source":{"type":"base64","data":"AAAA"}},{"type":"text","text":"what is this"}]},"timestamp":"'$tpts'"}'
+__tcg_tp meta '{"type":"user","message":{"role":"user","content":"a skill body"},"isMeta":true,"timestamp":"'$tpts'"}'
+__tcg_tp cmd '{"type":"user","message":{"role":"user","content":"<command-name>/model</command-name>"},"timestamp":"'$tpts'"}'
+__tcg_tp intr '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]},"timestamp":"'$tpts'"}'
+__tcg_tp tool '{"type":"user","message":{"role":"user","content":[{"tool_use_id":"t1","type":"tool_result","content":"plain words"},{"tool_use_id":"t2","type":"tool_result","content":[{"type":"text","text":"plain words"}]}]},"timestamp":"'$tpts'"}'
+__tcg_tp note '{"type":"user","message":{"role":"user","content":"<task-notification>done</task-notification>"},"timestamp":"'$tpts'"}'
+__tcg_tp reply '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"plain words"}]},"timestamp":"'$tpts'"}'
+set -l tprows (__tcz_claude_projects)
+set -l tpfolders (string split -f1 \t -- $tprows)
+set -l tplisted
+for n in $tpnames
+    set -a tplisted (contains -- $dv/tp/$n $tpfolders; and echo 1; or echo 0)
+end
+set -l tpcached (string match -v -- '#*' < $tmux_lives_project_cache | count)
+t "discovery v4: a typed prompt makes a project -- a string, or a list with text and an image; a meta line, a slash command, an interrupt, a tool result, a notification or a reply alone do not (str img meta cmd intr tool note reply; all 8 directories read)" "1 1 0 0 0 0 0 0|8" "$tplisted|$tpcached"
+functions -e __tcg_tp; set -e __tcg_tp_root
+
+# The date is the last turn's timestamp, whatever the file's mtime; the mtime when no line has one.
+rm -rf $pj; rm -f $tmux_lives_project_cache
+mkdir -p $pj/-date $pj/-nots $pj/-two $pj/-cap $dv/date $dv/nots $dv/win $dv/lose $dv/cap
+set -l dtw3 (date -u -d '3 days ago' +%Y-%m-%dT%H:%M:%SZ)
+set -l dtw1 (date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)
+set -l dtw5 (date -u -d '5 days ago' +%Y-%m-%dT%H:%M:%SZ)
+__tcg_conv $pj/-date/s.jsonl $dv/date $dtw3
+# A later write with no turn: a newer mtime, and a newer timestamp on a line that is not a turn.
+printf '{"type":"system","subtype":"local_command","timestamp":"%s"}\n' (date -u +%Y-%m-%dT%H:%M:%S.000Z) >> $pj/-date/s.jsonl
+printf '{"type":"user","message":{"role":"user","content":"hello"},"entrypoint":"cli","cwd":"%s/nots"}\n' $dv > $pj/-nots/s.jsonl
+touch -d '2 days ago' $pj/-nots/s.jsonl
+__tcg_conv $pj/-two/a.jsonl $dv/win $dtw1
+__tcg_conv $pj/-two/b.jsonl $dv/lose $dtw5
+touch $pj/-two/b.jsonl                                     # the older conversation has the newer mtime
+printf '{"type":"user","message":{"role":"user","content":"hello"},"timestamp":"%s","entrypoint":"cli","cwd":"%s/cap"}\n{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","input":{"timestamp":"2099-01-01T00:00:00.000Z"}}]},"timestamp":"%s"}\n' $dtw5 $dv $dtw5 > $pj/-cap/s.jsonl
+touch -d '2 hours ago' $pj/-cap/s.jsonl
+set -l dtrows (__tcz_claude_projects)
+set -l dtgot
+for d in date nots win lose cap
+    set -l r (string match -- "$dv/$d"\t'*' $dtrows | string split -f2 \t)
+    set -a dtgot "$d:$r"
+end
+set -l dtwant "date:"(date -u -d $dtw3 +%s) "nots:"(path mtime -- $pj/-nots/s.jsonl) "win:"(date -u -d $dtw1 +%s) "lose:" "cap:"(path mtime -- $pj/-cap/s.jsonl)
+t "discovery v4: dated by the last turn, not the mtime (date); by the mtime with no timestamp (nots); a directory's newest-dated conversation wins over a newer-mtime one (win, lose); a date never post-dates its file (cap)" "$dtwant" "$dtgot"
+
+# The epoch arithmetic agrees with date(1) on leap days and year ends. Each file is touched ten days
+# past its timestamp, so the never-post-dates rule cannot hide a date that came out too late.
+rm -rf $pj; rm -f $tmux_lives_project_cache
+set -l epgot; set -l epwant
+set -l i 0
+for ts in 2024-02-29T23:59:59Z 2025-01-01T00:00:00Z 2025-12-31T23:59:59Z 2026-03-01T00:00:00Z 2000-02-29T12:00:01Z
+    set i (math $i + 1)
+    mkdir -p $pj/-ep$i $dv/ep$i
+    __tcg_conv $pj/-ep$i/s.jsonl $dv/ep$i $ts
+    set -l e (date -u -d $ts +%s)
+    touch -d @(math $e + 864000) $pj/-ep$i/s.jsonl
+    set -a epwant "$dv/ep$i:$e"
+end
+for r in (__tcz_claude_projects)
+    set -a epgot (string replace \t : -- $r)
+end
+t "discovery v4: timestamps become epoch seconds as date(1) computes them (a leap day, both year ends, the day after February, a century leap day)" "$(printf '%s\n' $epwant | sort)" "$(printf '%s\n' $epgot | sort)"
 rm -rf $pj $dv; rm -f $tmux_lives_project_cache
 
 # --- landing: claude project discovery — running-pane cwds ---
@@ -10010,10 +10088,9 @@ mkdir -p $lmi $lmb $lmr/.git $lmr/sub
 set -l pj $tmux_lives_claude_projects_dir
 rm -rf $pj; rm -f $tmux_lives_project_cache
 mkdir -p $pj/-idle $pj/-busy $pj/-repo
-printf '{"cwd":"%s"}\n' $lmi > $pj/-idle/s.jsonl
-printf '{"cwd":"%s"}\n' $lmb > $pj/-busy/s.jsonl
-printf '{"cwd":"%s"}\n' $lmr > $pj/-repo/s.jsonl
-touch -d '2 hours ago' $pj/-idle/s.jsonl
+__tcg_conv $pj/-idle/s.jsonl $lmi '2 hours ago' -
+__tcg_conv $pj/-busy/s.jsonl $lmb now -
+__tcg_conv $pj/-repo/s.jsonl $lmr now -
 command tmux -L $sock new-session -d -s _landing-1
 command tmux -L $sock new-session -d -s lmc -c $lmb "$shimdir/claude --enable-auto-mode"
 command tmux -L $sock new-session -d -s lmr -c $lmr/sub "$shimdir/claude --enable-auto-mode"
@@ -10039,7 +10116,7 @@ t "model: rows listed, none of them a landing session" 1 (test (count $lm) -gt 0
 set -l lmir (string match -- $lmi\t'*' $lm)
 t "model: an idle project row (its category is its group)" "other 0 tcz-lm-idle-$fish_pid · 2h" (string split -f2,3,5 \t -- "$lmir" | string join ' ')
 set -l lmimt (string split -f4 \t -- "$lmir")
-t "model: a project row carries its transcript mtime" (path mtime -- $pj/-idle/s.jsonl) "$lmimt"
+t "model: a project row carries its conversation's date" (path mtime -- $pj/-idle/s.jsonl) "$lmimt"
 # Each hidden-row check also proves discovery DID find the folder and the model
 # is non-empty, so neither can pass on an empty model.
 set -l lmdisc (__tcz_claude_projects | string split -f1 \t)
@@ -10364,10 +10441,9 @@ set -l pj $tmux_lives_claude_projects_dir
 set -l ol /tmp/tcz-ol-$fish_pid
 rm -rf $pj $ol; rm -f $tmux_lives_project_cache
 mkdir -p $pj/-fresh $pj/-pv $pj/-stale $ol/tcz-ol-fresh-$fish_pid
-printf '{"cwd":"%s/tcz-ol-fresh-%s"}\n' $ol $fish_pid > $pj/-fresh/s.jsonl
-printf '{"cwd":"%s/projects/pv"}\n' $olhome > $pj/-pv/s.jsonl
-printf '{"cwd":"%s/workspace/ph"}\n' $olhome > $pj/-stale/s.jsonl
-touch -d '30 days ago' $pj/-stale/s.jsonl
+__tcg_conv $pj/-fresh/s.jsonl $ol/tcz-ol-fresh-$fish_pid now -
+__tcg_conv $pj/-pv/s.jsonl $olhome/projects/pv now -
+__tcg_conv $pj/-stale/s.jsonl $olhome/workspace/ph '30 days ago' -
 set -l ola (__tcz_landing_new)
 sleep 30 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =$ola" /dev/null >/dev/null 2>&1 &
 set -l olpids (jobs -p)
@@ -10474,7 +10550,7 @@ mkdir -p $lpf
 set -l pj $tmux_lives_claude_projects_dir
 rm -rf $pj; rm -f $tmux_lives_project_cache
 mkdir -p $pj/-lp
-printf '{"cwd":"%s"}\n' $lpf > $pj/-lp/s.jsonl
+__tcg_conv $pj/-lp/s.jsonl $lpf now -
 set -l la4 (__tcz_landing_new)
 sleep 30 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =$la4" /dev/null >/dev/null 2>&1 &
 set -l la4pids (jobs -p)
@@ -10662,8 +10738,7 @@ set -l swo /tmp/tcz-sw-old-$fish_pid
 __tcg_swroom older
 set -l swpids (jobs -p)
 rm -rf $swo; mkdir -p $pj/-old $swo
-printf '{"cwd":"%s"}\n' $swo > $pj/-old/s.jsonl
-touch -d '30 days ago' $pj/-old/s.jsonl
+__tcg_conv $pj/-old/s.jsonl $swo '30 days ago' -
 __tcg_swstart $lcat
 __tcg_screen_has "=sw:" '*SWITCHING*' 80 >/dev/null
 set -l swoscr (command tmux -L $sock capture-pane -p -t "=sw:")
@@ -10760,7 +10835,7 @@ set -l fmf /tmp/tcz-fm-proj-$fish_pid
 set -l pj $tmux_lives_claude_projects_dir
 rm -rf $pj; rm -f $tmux_lives_project_cache
 mkdir -p $pj/-fm $fmf
-printf '{"cwd":"%s"}\n' $fmf > $pj/-fm/s.jsonl
+__tcg_conv $pj/-fm/s.jsonl $fmf now -
 set -l fmrec /tmp/tcz-fmrec-$fish_pid
 rm -f $fmrec
 set -l fmcmd "set -g tmux_categorize_test 1; source $lcat; function __tcz_landing_start; echo start >> $fmrec; return 1; end; function __tcz_landing_new_shell; echo shell >> $fmrec; return 1; end; __tcz_landing"
@@ -10821,7 +10896,7 @@ set -l rsf /tmp/tcz-rs-proj-$fish_pid
 set -l pj $tmux_lives_claude_projects_dir
 rm -rf $pj; rm -f $tmux_lives_project_cache
 mkdir -p $pj/-rs $rsf
-printf '{"cwd":"%s"}\n' $rsf > $pj/-rs/s.jsonl
+__tcg_conv $pj/-rs/s.jsonl $rsf now -
 set -l rsl (__tcz_landing_new)
 sleep 30 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =$rsl" /dev/null >/dev/null 2>&1 &
 set -l rspids (jobs -p)
@@ -11005,7 +11080,7 @@ mkdir -p $bh/.git $bh/sub $bh/proj
 set -l pj $tmux_lives_claude_projects_dir
 rm -rf $pj; rm -f $tmux_lives_project_cache
 mkdir -p $pj/-proj
-printf '{"cwd":"%s"}\n' $bh/proj > $pj/-proj/s.jsonl
+__tcg_conv $pj/-proj/s.jsonl $bh/proj now -
 command tmux -L $sock new-session -d -s bhc -c $bh/sub "$shimdir/claude --enable-auto-mode"
 sleep 0.5
 set -l bhm
@@ -11022,7 +11097,7 @@ cleanup
 set -l pj $tmux_lives_claude_projects_dir
 rm -rf $pj; rm -f $tmux_lives_project_cache
 mkdir -p $pj/-t /tmp/tcz-tmp-proj-$fish_pid
-printf '{"cwd":"/tmp/tcz-tmp-proj-%s"}\n' $fish_pid > $pj/-t/s.jsonl
+__tcg_conv $pj/-t/s.jsonl /tmp/tcz-tmp-proj-$fish_pid now -
 touch $tmux_lives_project_cache.AbC123 $tmux_lives_project_cache.keep
 __tcz_claude_projects >/dev/null
 set -l tstray (test -e $tmux_lives_project_cache.AbC123; and echo kept; or echo swept)
@@ -11030,6 +11105,7 @@ set -l tkeep (test -e $tmux_lives_project_cache.keep; and echo kept; or echo swe
 set -l tcache (test -e $tmux_lives_project_cache; and echo written; or echo missing)
 t "projects: a write sweeps this cache's own stray temps and nothing else" "swept kept written" "$tstray $tkeep $tcache"
 rm -rf $pj $tmux_lives_project_cache $tmux_lives_project_cache.keep $tmux_lives_project_cache.AbC123 /tmp/tcz-tmp-proj-$fish_pid
+functions -e __tcg_conv __tcg_conv_lines
 
 # --- final fix I-1: a rename between a pane's death and its pane-died handler ---
 # A dead pane (remain-on-exit) reports an empty path, so a tick in the
