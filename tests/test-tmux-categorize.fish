@@ -10069,6 +10069,20 @@ __tcz_claude_projects >/dev/null
 set -l hgone (string match -v -- '#*' < $hfile | count)
 t "hidden: with nothing discovered the file is left alone; a hidden project whose folder is gone leaves it" "1 0" "$hkept $hgone"
 rm -f $hfile
+# A hide that cannot be written says so: with the cache seam below a regular file there is no directory to write
+# in, so it returns false and no hidden file appears at the usual seam either. Restored, the seam takes the row.
+touch $dv/afile
+set -l hcache $tmux_lives_project_cache
+set -gx tmux_lives_project_cache $dv/afile/projects.tsv
+__tcz_landing_hide "$dv/ha"\t1
+set -l hbad $status
+set -gx tmux_lives_project_cache $hcache
+set -l hnone (test -e $hfile; and echo 1; or echo 0)
+__tcz_landing_hide "$dv/ha"\t1
+set -l hgood $status
+set -l hwrote (string match -v -- '#*' < $hfile)
+t "hidden: a hide that cannot be written returns false and writes no file; with the seam restored it returns true and writes its row" "1 0 0 1" "$hbad $hnone $hgood $(string match -q -- "$dv/ha"\t1 "$hwrote"; and echo 1; or echo 0)"
+rm -f $hfile
 rm -rf $pj $dv; rm -f $tmux_lives_project_cache
 
 # --- landing: claude project discovery — running-pane cwds ---
@@ -10554,8 +10568,9 @@ for i in (seq 30)
     sleep 0.1
 end
 set -l olnote (command tmux -L $sock capture-pane -p -t "=$ola:")[2]
+set -l olpv (__tcg_screen_has "=$ola:" '*pv · *' 1; and echo 1; or echo 0)
 set -l olhf (__tcz_claude_project_hidden)
-set -l olfile (string match -- "$olhome/workspace/ph"\t'*' < $olhf | count)
+set -l olrows (string match -v -- '#*' < $olhf)
 command tmux -L $sock send-keys -t "=$ola:" j
 set -l olback 0
 for i in (seq 30)
@@ -10563,7 +10578,7 @@ for i in (seq 30)
     string match -q -- ' LANDING *' "$r2"; and begin; set olback 1; break; end
     sleep 0.1
 end
-t "app v4: x on a project row hides it with no question -- the row goes, row 2 reads hid <name>, the hidden file holds its folder, and the next key brings the legend back" "1 1 1 1" "$olhid2 $(string match -q -- '  hid ph*' "$olnote"; and echo 1; or echo 0) $olfile $olback"
+t "app v4: x on a project row hides it alone, with no question -- the row goes and pv stays, row 2 reads hid <name>, the hidden file holds just its folder, and the next key brings the legend back" "1 1 1 1 1 1" "$olhid2 $olpv $(string match -q -- '  hid ph*' "$olnote"; and echo 1; or echo 0) $(count $olrows) $(string match -q -- "$olhome/workspace/ph"\t'*' "$olrows[1]"; and echo 1; or echo 0) $olback"
 for p in $olpids; kill $p 2>/dev/null; end
 set -gx HOME $olhome_save
 rm -rf $pj $ol $olhome $tmux_lives_project_cache $olhf
@@ -10699,6 +10714,43 @@ set -l ihrows (string match -v -- '#*' < $ihf | count)
 t "app v4: x on the inactive row asks, naming how many; y hides the recent and the old ones alike, the row goes and row 2 says so" "1 1 1 2" "$ihask $ihgone $(string match -q -- '  hid all 2 inactive projects*' "$ihnote"; and echo 1; or echo 0) $ihrows"
 for p in $ihpids; kill $p 2>/dev/null; end
 rm -rf $pj $ih $tmux_lives_project_cache $ihf
+cleanup
+
+# y on the older row hides the old projects only. Opened, the list reads [0, recent, ▸ older (1)]: a filter that
+# picked the wrong side hides recent instead, and none hides both.
+fresh_server
+set -l pj $tmux_lives_claude_projects_dir
+set -l oy /tmp/tcz-oy-$fish_pid
+set -l oyf (__tcz_claude_project_hidden)
+rm -rf $pj $oy; rm -f $tmux_lives_project_cache $oyf
+mkdir -p $pj/-recent $pj/-old $oy/recent $oy/old
+__tcg_conv $pj/-recent/s.jsonl $oy/recent '1 hour ago'
+__tcg_conv $pj/-old/s.jsonl $oy/old '30 days ago'
+set -l oya (__tcz_landing_new)
+sleep 30 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =$oya" /dev/null >/dev/null 2>&1 &
+set -l oypids (jobs -p)
+__tcg_client_on $oya >/dev/null
+__tcg_ready "=$oya:" '*d detach*'
+command tmux -L $sock send-keys -t "=$oya:" k
+__tcg_screen_has "=$oya:" '*▐ ▸ inactive (2)*' 20 >/dev/null
+command tmux -L $sock send-keys -t "=$oya:" Enter
+__tcg_screen_has "=$oya:" '*▐ recent · *' 30 >/dev/null
+command tmux -L $sock send-keys -t "=$oya:" j
+__tcg_screen_has "=$oya:" '*▐ ▸ older (1)*' 20 >/dev/null
+command tmux -L $sock send-keys -t "=$oya:" x
+__tcg_screen_has "=$oya:" '*hide * ?  (y/n)*' 30 >/dev/null
+command tmux -L $sock send-keys -t "=$oya:" y
+set -l oyscr
+for i in (seq 30)
+    set oyscr (command tmux -L $sock capture-pane -p -t "=$oya:")
+    string match -q -- '  hid *' "$oyscr[2]"; and break
+    sleep 0.1
+end
+set -l oynote (string trim -r -- "$oyscr[2]")
+set -l oyrows (string match -v -- '#*' < $oyf)
+t "app v4: y on the older row hides the old project only -- row 2 reads hid 1 older project, the hidden file holds just the old folder, the recent project is still listed" "1 1 1 1" "$(test "$oynote" = '  hid 1 older project'; and echo 1; or echo 0) $(count $oyrows) $(string match -q -- "$oy/old"\t'*' "$oyrows[1]"; and echo 1; or echo 0) $(string match -q -- '*recent · *' $oyscr; and echo 1; or echo 0)"
+for p in $oypids; kill $p 2>/dev/null; end
+rm -rf $pj $oy $tmux_lives_project_cache $oyf
 cleanup
 
 # After a kill the pointer goes to a live neighbor: the row after when that is live, else the row before -- never

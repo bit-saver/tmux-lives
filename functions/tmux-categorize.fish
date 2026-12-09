@@ -1392,18 +1392,17 @@ set -g __tcz_proj_cache_head '# tmux-lives projects v3'
 # The hidden-projects file's first line; a file without it is ignored whole.
 set -g __tcz_proj_hidden_head '# tmux-lives hidden v1'
 
-function __tcz_write_file --argument-names file --description '__tcz_write_file <file> <lines...>: replace <file> with <lines> through a temp beside it and a rename, then sweep the file'"'"'s stray temps (a writer killed between the two leaves one). Never fails: a write that cannot happen is skipped.'
+function __tcz_write_file --argument-names file --description '__tcz_write_file <file> <lines...>: replace <file> with <lines> through a temp beside it and a rename, then sweep the file'"'"'s stray temps (a writer killed between the two leaves one). Prints nothing; returns 1 when <file> could not be replaced.'
     set -l dir (path dirname -- $file)
     test -d "$dir"; or mkdir -p "$dir" 2>/dev/null
     # Temps are named after the file, so the sweep can only ever touch its own leftovers.
     set -l tmp (mktemp "$file.XXXXXX" 2>/dev/null)
-    test -n "$tmp"; or return 0
+    test -n "$tmp"; or return 1
     printf '%s\n' $argv[2..] > $tmp
-    if mv $tmp "$file" 2>/dev/null
-        set -l strays $file.*       # a glob in `set`: no match is no error
-        set strays (string match -er '\.[A-Za-z0-9]{6}$' -- $strays)
-        test (count $strays) -gt 0; and rm -f -- $strays
-    end
+    mv $tmp "$file" 2>/dev/null; or return 1
+    set -l strays $file.*       # a glob in `set`: no match is no error
+    set strays (string match -er '\.[A-Za-z0-9]{6}$' -- $strays)
+    test (count $strays) -gt 0; and rm -f -- $strays
     return 0
 end
 
@@ -1421,7 +1420,7 @@ function __tcz_hidden_read --description 'lines "folder\tdate": the projects hid
     end < $file
 end
 
-function __tcz_landing_hide --description '__tcz_landing_hide <"folder\tdate"...>: hide these projects from discovery until a conversation newer than <date> exists there; a folder already hidden takes the new date'
+function __tcz_landing_hide --description '__tcz_landing_hide <"folder\tdate"...>: hide these projects from discovery until a conversation newer than <date> exists there; a folder already hidden takes the new date. False when the hidden file could not be written.'
     set -l TAB (printf '\t')
     set -l folders (string split -f1 $TAB -- $argv)
     set -l keep
@@ -1431,7 +1430,7 @@ function __tcz_landing_hide --description '__tcz_landing_hide <"folder\tdate"...
     __tcz_write_file (__tcz_claude_project_hidden) $__tcz_proj_hidden_head $keep $argv
 end
 
-function __tcz_claude_projects --description 'lines "folder\tdate" (epoch seconds), newest first: one per existing Claude project, from interactive conversations (entrypoint cli or none) with a typed prompt, dated by their newest last turn, its folder that one'"'"'s cwd via __tcz_claude_project_of. A project hidden with x stays out until a newer conversation. Cached in __tcz_claude_project_cache; a directory is re-read when its newest transcript changes.'
+function __tcz_claude_projects --description 'lines "folder\tdate" (epoch seconds), newest first: one per existing Claude project, from interactive conversations (entrypoint cli or none) with a typed prompt, dated by their newest last turn, its folder that one'"'"'s cwd via __tcz_claude_project_of; one hidden with x stays out until a newer conversation. Cached in __tcz_claude_project_cache per directory, until its newest transcript changes.'
     set -l root (__tcz_claude_projects_dir)
     set -l cache (__tcz_claude_project_cache)
     set -l TAB (printf '\t')
@@ -1565,7 +1564,7 @@ function __tcz_claude_projects --description 'lines "folder\tdate" (epoch second
         set -l i 0
         for d in $ddirs
             set i (math $i + 1)
-            set -a lines (printf '%s\t%s\t%s\t%s' $d $dkeys[$i] "$ddates[$i]" "$dcwds[$i]")
+            set -a lines "$d$TAB$dkeys[$i]$TAB$ddates[$i]$TAB$dcwds[$i]"
         end
         __tcz_write_file $cache $lines
     end
@@ -1587,6 +1586,7 @@ function __tcz_claude_projects --description 'lines "folder\tdate" (epoch second
         end
     end
 
+    # Nothing discovered: no hidden row can be judged, so the hidden file is left alone.
     test (count $ufolders) -gt 0; or return
     # A hidden project stays out until a newer conversation exists there. A row whose project has
     # one, or was not discovered at all (its folder is gone), leaves the file.
@@ -2142,8 +2142,11 @@ function __tcz_landing --argument-names mode client --description 'the landing a
                         __tcz_landing_confirm "hide $what"; or set victims
                     end
                     if test (count $victims) -gt 0
-                        __tcz_landing_hide $victims
-                        set -g __tcz_lp_note "hid $what"
+                        if __tcz_landing_hide $victims
+                            set -g __tcz_lp_note "hid $what"
+                        else
+                            set -g __tcz_lp_note "could not hide $what"
+                        end
                     end
                     set stale 1; set pass 0
                     continue
