@@ -9807,8 +9807,10 @@ cleanup
 set -l pj $tmux_lives_claude_projects_dir
 rm -rf $pj; mkdir -p $pj/-a $pj/-b $pj/-gone /tmp/tcz-proj-a-$fish_pid /tmp/tcz-proj-b-$fish_pid
 rm -f $tmux_lives_project_cache
-begin; printf '{"type":"summary"}\n'; __tcg_conv_lines /tmp/tcz-proj-a-$fish_pid '2 hours ago' -; end > $pj/-a/s1.jsonl
-touch -d '2 hours ago' $pj/-a/s1.jsonl
+# One clock read for the date and the mtime, as __tcg_conv does.
+set -l pjat @(date -u -d '2 hours ago' +%s)
+begin; printf '{"type":"summary"}\n'; __tcg_conv_lines /tmp/tcz-proj-a-$fish_pid $pjat -; end > $pj/-a/s1.jsonl
+touch -d $pjat $pj/-a/s1.jsonl
 __tcg_conv $pj/-b/s1.jsonl /tmp/tcz-proj-b-$fish_pid '1 hour ago' -
 __tcg_conv $pj/-gone/s1.jsonl /tmp/tcz-proj-gone-$fish_pid now -
 set -l rows (__tcz_claude_projects)
@@ -9960,10 +9962,13 @@ t "discovery: a dangling transcript symlink shifts nothing: the project's age is
 # --- chooser v4: a project needs a typed prompt, and is dated by its last turn ---
 rm -rf $pj; rm -f $tmux_lives_project_cache
 set -l tpts (date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%S.000Z)
-set -l tpnames str img meta cmd intr tool note reply
-function __tcg_tp --argument-names name line --description 'fixture <name>: a transcript whose first line carries the cwd and whose only other line is <line>'
+set -l tpnames str img meta cmd intr tool note reply late
+function __tcg_tp --argument-names name --description 'fixture <name>: a transcript whose first line carries the cwd and whose other lines are the arguments after <name>'
     mkdir -p $tmux_lives_claude_projects_dir/-$name $__tcg_tp_root/$name
-    printf '{"type":"system","entrypoint":"cli","cwd":"%s/%s"}\n%s\n' $__tcg_tp_root $name $line > $tmux_lives_claude_projects_dir/-$name/s.jsonl
+    begin
+        printf '{"type":"system","entrypoint":"cli","cwd":"%s/%s"}\n' $__tcg_tp_root $name
+        printf '%s\n' $argv[2..]
+    end > $tmux_lives_claude_projects_dir/-$name/s.jsonl
 end
 set -g __tcg_tp_root $dv/tp
 __tcg_tp str '{"type":"user","message":{"role":"user","content":"fix the bug"},"timestamp":"'$tpts'"}'
@@ -9974,6 +9979,8 @@ __tcg_tp intr '{"type":"user","message":{"role":"user","content":[{"type":"text"
 __tcg_tp tool '{"type":"user","message":{"role":"user","content":[{"tool_use_id":"t1","type":"tool_result","content":"plain words"},{"tool_use_id":"t2","type":"tool_result","content":[{"type":"text","text":"plain words"}]}]},"timestamp":"'$tpts'"}'
 __tcg_tp note '{"type":"user","message":{"role":"user","content":"<task-notification>done</task-notification>"},"timestamp":"'$tpts'"}'
 __tcg_tp reply '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"plain words"}]},"timestamp":"'$tpts'"}'
+__tcg_tp late '{"type":"user","message":{"role":"user","content":"<command-name>/model</command-name>"},"timestamp":"'$tpts'"}' \
+    '{"type":"user","message":{"role":"user","content":"fix the bug"},"timestamp":"'$tpts'"}'
 set -l tprows (__tcz_claude_projects)
 set -l tpfolders (string split -f1 \t -- $tprows)
 set -l tplisted
@@ -9981,12 +9988,12 @@ for n in $tpnames
     set -a tplisted (contains -- $dv/tp/$n $tpfolders; and echo 1; or echo 0)
 end
 set -l tpcached (string match -v -- '#*' < $tmux_lives_project_cache | count)
-t "discovery v4: a typed prompt makes a project -- a string, or a list with text and an image; a meta line, a slash command, an interrupt, a tool result, a notification or a reply alone do not (str img meta cmd intr tool note reply; all 8 directories read)" "1 1 0 0 0 0 0 0|8" "$tplisted|$tpcached"
+t "discovery v4: a typed prompt makes a project -- a string, or a list with text and an image; a meta line, a slash command, an interrupt, a tool result, a notification or a reply alone do not; a prompt after a slash command still does (str img meta cmd intr tool note reply late; all 9 directories read)" "1 1 0 0 0 0 0 0 1|9" "$tplisted|$tpcached"
 functions -e __tcg_tp; set -e __tcg_tp_root
 
 # The date is the last turn's timestamp, whatever the file's mtime; the mtime when no line has one.
 rm -rf $pj; rm -f $tmux_lives_project_cache
-mkdir -p $pj/-date $pj/-nots $pj/-two $pj/-cap $dv/date $dv/nots $dv/win $dv/lose $dv/cap
+mkdir -p $pj/-date $pj/-nots $pj/-two $pj/-cap $pj/-twocwd $dv/date $dv/nots $dv/win $dv/lose $dv/cap $dv/cwd1 $dv/cwd2
 set -l dtw3 (date -u -d '3 days ago' +%Y-%m-%dT%H:%M:%SZ)
 set -l dtw1 (date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)
 set -l dtw5 (date -u -d '5 days ago' +%Y-%m-%dT%H:%M:%SZ)
@@ -10000,14 +10007,16 @@ __tcg_conv $pj/-two/b.jsonl $dv/lose $dtw5
 touch $pj/-two/b.jsonl                                     # the older conversation has the newer mtime
 printf '{"type":"user","message":{"role":"user","content":"hello"},"timestamp":"%s","entrypoint":"cli","cwd":"%s/cap"}\n{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","input":{"timestamp":"2099-01-01T00:00:00.000Z"}}]},"timestamp":"%s"}\n' $dtw5 $dv $dtw5 > $pj/-cap/s.jsonl
 touch -d '2 hours ago' $pj/-cap/s.jsonl
+# A later turn in another folder: the conversation's folder is still its first cwd line's.
+begin; __tcg_conv_lines $dv/cwd1 $dtw1; __tcg_conv_lines $dv/cwd2 $dtw1; end > $pj/-twocwd/s.jsonl
 set -l dtrows (__tcz_claude_projects)
 set -l dtgot
-for d in date nots win lose cap
+for d in date nots win lose cap cwd1 cwd2
     set -l r (string match -- "$dv/$d"\t'*' $dtrows | string split -f2 \t)
     set -a dtgot "$d:$r"
 end
-set -l dtwant "date:"(date -u -d $dtw3 +%s) "nots:"(path mtime -- $pj/-nots/s.jsonl) "win:"(date -u -d $dtw1 +%s) "lose:" "cap:"(path mtime -- $pj/-cap/s.jsonl)
-t "discovery v4: dated by the last turn, not the mtime (date); by the mtime with no timestamp (nots); a directory's newest-dated conversation wins over a newer-mtime one (win, lose); a date never post-dates its file (cap)" "$dtwant" "$dtgot"
+set -l dtwant "date:"(date -u -d $dtw3 +%s) "nots:"(path mtime -- $pj/-nots/s.jsonl) "win:"(date -u -d $dtw1 +%s) "lose:" "cap:"(path mtime -- $pj/-cap/s.jsonl) "cwd1:"(date -u -d $dtw1 +%s) "cwd2:"
+t "discovery v4: dated by the last turn, not the mtime (date); by the mtime with no timestamp (nots); a directory's newest-dated conversation wins over a newer-mtime one (win, lose); a date never post-dates its file (cap); the first cwd line names the folder, not a later one (cwd1, cwd2)" "$dtwant" "$dtgot"
 
 # The epoch arithmetic agrees with date(1) on leap days and year ends. Each file is touched ten days
 # past its timestamp, so the never-post-dates rule cannot hide a date that came out too late.
@@ -10116,7 +10125,7 @@ t "model: rows listed, none of them a landing session" 1 (test (count $lm) -gt 0
 set -l lmir (string match -- $lmi\t'*' $lm)
 t "model: an idle project row (its category is its group)" "other 0 tcz-lm-idle-$fish_pid · 2h" (string split -f2,3,5 \t -- "$lmir" | string join ' ')
 set -l lmimt (string split -f4 \t -- "$lmir")
-t "model: a project row carries its conversation's date" (path mtime -- $pj/-idle/s.jsonl) "$lmimt"
+t "model: a project row carries discovery's date (the fixture's date and mtime agree; the discovery blocks tell them apart)" (path mtime -- $pj/-idle/s.jsonl) "$lmimt"
 # Each hidden-row check also proves discovery DID find the folder and the model
 # is non-empty, so neither can pass on an empty model.
 set -l lmdisc (__tcz_claude_projects | string split -f1 \t)

@@ -1386,7 +1386,7 @@ end
 # The discovery cache's first line. A cache without it is ignored whole: its rows mean something else.
 set -g __tcz_proj_cache_head '# tmux-lives projects v3'
 
-function __tcz_claude_projects --description 'lines "folder\tdate" (epoch seconds), newest first: one per existing Claude project. A directory counts through its interactive conversations (entrypoint cli, or none) holding a typed prompt; its date is their newest last turn, its folder that one'"'"'s cwd via __tcz_claude_project_of. Cached in __tcz_claude_project_cache: a directory is re-read only when its newest transcript changed. Never fails over a cache write.'
+function __tcz_claude_projects --description 'lines "folder\tdate" (epoch seconds), newest first: one per existing Claude project, from interactive conversations (entrypoint cli or none) with a typed prompt: dated by their newest last turn, its folder that one'"'"'s cwd via __tcz_claude_project_of. Cached in __tcz_claude_project_cache; a directory is re-read only when its newest transcript changes. Never fails over a cache write.'
     set -l root (__tcz_claude_projects_dir)
     set -l cache (__tcz_claude_project_cache)
     set -l TAB (printf '\t')
@@ -1428,7 +1428,7 @@ function __tcz_claude_projects --description 'lines "folder\tdate" (epoch second
         contains -- $base $skip; and continue
         string match -qr -- $below $base; and continue
         # Pair each transcript with its mtime as it is read: `path mtime` prints nothing for a
-        # dangling symlink or a file that just vanished, which would shift two parallel lists.
+        # dangling symlink or a vanished file, and `pairs` must alternate mtime and file.
         set -l pairs; set -l key ''
         for f in $dir/*.jsonl
             set -l m (path mtime -- $f)
