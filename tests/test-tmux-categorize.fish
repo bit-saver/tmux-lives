@@ -59,6 +59,9 @@ set -g __tcg_real_proj_rows_before (cat "$__tcg_real_proj_cache" 2>/dev/null | s
 set -gx tmux_lives_claude_projects_dir /tmp/tcg-projects-$fish_pid
 set -g __tcg_proj_root $tmux_lives_claude_projects_dir
 set -gx tmux_lives_project_cache /tmp/tcg-projcache-$fish_pid.tsv
+# Discovery re-reads a changed directory at once, not once it has been quiet: every block expects that but the
+# settle block, which erases the seam for its duration.
+set -gx tmux_lives_project_settle 0
 
 mkdir -p $shimdir
 printf '#!/bin/bash\nexec /usr/bin/tmux -f /dev/null -L %s "$@"\n' $sock > $shimdir/tmux
@@ -10036,6 +10039,48 @@ for r in (__tcz_claude_projects)
 end
 t "discovery v4: timestamps become epoch seconds as date(1) computes them (a leap day, both year ends, the day after February, a century leap day)" "$(printf '%s\n' $epwant | sort)" "$(printf '%s\n' $epgot | sort)"
 
+# --- chooser v4: a directory still being written keeps its cached row until it is quiet ---
+# The seam is erased for this block, so the settle time is the default 60 s.
+# - old.jsonl is 30 s old: a directory with no cached row is read at once, quiet or not
+# - new.jsonl, written now, is a newer conversation in another folder: the cached row stands, under its old key, unread
+#   and the cache unchanged
+# - both moved minutes back: the directory is quiet, so it is read and the new conversation's row appears
+set -e tmux_lives_project_settle
+set -l stdef (__tcz_project_settle)
+set -g tmux_lives_project_settle 90; set -l st90 (__tcz_project_settle)
+set -g tmux_lives_project_settle 0; set -l st0 (__tcz_project_settle)
+set -g tmux_lives_project_settle 1m; set -l stbad (__tcz_project_settle)
+set -e tmux_lives_project_settle
+t "settle: the seam tmux_lives_project_settle, else 60 (unset 60, 90, 0, 1m is not a number: 60)" "60 90 0 60" "$stdef $st90 $st0 $stbad"
+rm -rf $pj; rm -f $tmux_lives_project_cache
+mkdir -p $pj/-st $dv/st1 $dv/st2
+__tcg_conv $pj/-st/old.jsonl $dv/st1 '30 seconds ago'
+set -l stm1 (path mtime -- $pj/-st/old.jsonl)
+set -g __tcg_stawk /tmp/tcz-st-awk-$fish_pid
+rm -f $__tcg_stawk
+function awk --description 'test recorder: count discovery awk runs'
+    echo run >> $__tcg_stawk
+    command awk $argv
+end
+set -l strow1 (__tcz_claude_projects | string replace \t ' ')
+set -l stawk1 (count (cat $__tcg_stawk 2>/dev/null))
+set -l stc1 (cat $tmux_lives_project_cache)
+__tcg_conv $pj/-st/new.jsonl $dv/st2 now
+rm -f $__tcg_stawk
+set -l strow2 (__tcz_claude_projects | string replace \t ' ')
+set -l stawk2 (count (cat $__tcg_stawk 2>/dev/null))
+set -l stc2 (cat $tmux_lives_project_cache)
+touch -d '3 minutes ago' $pj/-st/old.jsonl
+touch -d '2 minutes ago' $pj/-st/new.jsonl
+set -l stm3 (path mtime -- $pj/-st/new.jsonl)
+rm -f $__tcg_stawk
+set -l strow3 (__tcz_claude_projects | string replace \t ' ')
+set -l stawk3 (count (cat $__tcg_stawk 2>/dev/null))
+functions -e awk
+rm -f $__tcg_stawk; set -e __tcg_stawk
+set -gx tmux_lives_project_settle 0
+t "discovery settle: read at once with no cached row (one awk); written within the settle time, the cached row stands under its old key, with no awk and the cache unchanged; quiet, read again (one awk) and the new conversation's row appears" "$dv/st1 $stm1 1|$dv/st1 $stm1 0 1|$dv/st2 $stm3 1" "$strow1 $stawk1|$strow2 $stawk2 $(test "$stc1" = "$stc2"; and echo 1; or echo 0)|$strow3 $stawk3"
+
 # --- chooser v4: hidden projects ---
 rm -rf $pj; rm -f $tmux_lives_project_cache
 set -l hfile (__tcz_claude_project_hidden)
@@ -10052,6 +10097,19 @@ set -l hafter (__tcz_claude_projects | string split -f1 \t)
 set -l hlines (cat $hfile)
 t "hidden: the file sits beside the cache, named after it" (string replace -r -- '\.tsv$' -hidden.tsv $tmux_lives_project_cache) "$hfile"
 t "hidden: a hidden project is left out and the other stays; the file is its header and one row (hiding twice adds none)" "$dv/hb|# tmux-lives hidden v1|$harow|2" "$hafter|$hlines[1]|$hlines[2]|$(count $hlines)"
+# A hide in a second call keeps the first one's row. Then two junk lines (no tab; a date that is not a number) are not
+# read. The file is put back as it was for the steps below.
+set -l hprev (cat $hfile)
+set -l hbrow (string match -- "$dv/hb"\t'*' $hrows)
+__tcz_landing_hide $hbrow
+set -l hboth (string match -v -- '#*' < $hfile | sort)
+set -l hneither (__tcz_claude_projects)
+set -l hbothwant (printf '%s\n' $harow $hbrow | sort)
+t "hidden (non-regression): a hide in a second call keeps the first one's row -- the file holds both, discovery lists neither" "2 $hbothwant|" "$(count $hboth) $hboth|$hneither"
+printf '%s\n' junk "$dv/hc"\tsoon >> $hfile
+set -l hjunk (__tcz_hidden_read | sort)
+t "hidden (non-regression): a line with no tab or a date that is not a number is not read; the good rows still are" "$hbothwant" "$hjunk"
+printf '%s\n' $hprev > $hfile
 # A newer conversation there shows it again, and its row leaves the file.
 __tcg_conv $pj/-ha/s2.jsonl $dv/ha now
 set -l hback (__tcz_claude_projects | string split -f1 \t | sort | string join ' ')
@@ -10561,6 +10619,7 @@ set -l olgone (__tcg_screen_has "=$ola:" '*older (1)*' 1; and echo 0; or echo 1)
 set -l olon (command tmux -L $sock list-clients -F '#{session_name}' 2>/dev/null)
 t "app: Enter on the older row reveals it, pointer on it (the first row the reveal added, between two visible projects), the row gone, the tab still on its landing" "1 1 $ola" "$olshow $olgone $olon"
 # x on a project row hides it at once: the row goes, row 2 says so until the next key, the file holds it.
+sleep 1.1                             # an x within a second of the last is not taken
 command tmux -L $sock send-keys -t "=$ola:" x
 set -l olhid2 0
 for i in (seq 30)
@@ -10605,6 +10664,7 @@ for i in (seq 30)
     sleep 0.1
 end
 t "app: x asks before killing, on row 2 where the legend was, n keeps the session, and the header comes back after n" "1 1 1 1" "$la3ask $(string match -q -- '  kill 0 ?  (y/n)*' "$la3top"; and echo 1; or echo 0) $la3kept $la3back"
+sleep 1.1                             # an x within a second of the last is not taken
 command tmux -L $sock send-keys -t "=$la3:" x
 __tcg_screen_has "=$la3:" '*kill 0 ?*' 30 >/dev/null
 command tmux -L $sock send-keys -t "=$la3:" y
@@ -10753,6 +10813,55 @@ for p in $oypids; kill $p 2>/dev/null; end
 rm -rf $pj $oy $tmux_lives_project_cache $oyf
 cleanup
 
+# A double tap of x hides one project: the hide slides the next one under the pointer, and an x within a second of the
+# last is not taken. Opened, the list reads [0, x1, x2], the pointer on x1.
+# - the two x go in two tmux calls 0.2 s apart: in one call they arrive as a burst, which the app drains whole
+# - a second later x is taken again; then a burst the app drains (abc, in one call) leaves the notice
+fresh_server
+set -l pj $tmux_lives_claude_projects_dir
+set -l xx /tmp/tcz-xx-$fish_pid
+set -l xxf (__tcz_claude_project_hidden)
+rm -rf $pj $xx; rm -f $tmux_lives_project_cache $xxf
+mkdir -p $pj/-x1 $pj/-x2 $xx/x1 $xx/x2
+__tcg_conv $pj/-x1/s.jsonl $xx/x1 '1 hour ago'
+__tcg_conv $pj/-x2/s.jsonl $xx/x2 '2 hours ago'
+set -l xa (__tcz_landing_new)
+sleep 30 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =$xa" /dev/null >/dev/null 2>&1 &
+set -l xpids (jobs -p)
+__tcg_client_on $xa >/dev/null
+__tcg_ready "=$xa:" '*d detach*'
+command tmux -L $sock send-keys -t "=$xa:" k
+__tcg_screen_has "=$xa:" '*▐ ▸ inactive (2)*' 20 >/dev/null
+command tmux -L $sock send-keys -t "=$xa:" Enter
+set -l xon (__tcg_screen_has "=$xa:" '*▐ x1 · *' 30; and echo 1; or echo 0)
+command tmux -L $sock send-keys -t "=$xa:" x
+sleep 0.2
+command tmux -L $sock send-keys -t "=$xa:" x
+sleep 1
+set -l xscr (command tmux -L $sock capture-pane -p -t "=$xa:")
+set -l xnote (string trim -r -- "$xscr[2]")
+set -l xrows (string match -v -- '#*' < $xxf)
+t "app v4: a double tap of x on a project row hides that project only -- the hidden file holds just its folder, the next project is still listed, row 2 reads hid <name>" "1 1 1 1 1" "$xon $(count $xrows) $(string match -q -- "$xx/x1"\t'*' "$xrows[1]"; and echo 1; or echo 0) $(string match -q -- '*x2 · *' $xscr; and echo 1; or echo 0) $(test "$xnote" = '  hid x1'; and echo 1; or echo 0)"
+sleep 1.2
+command tmux -L $sock send-keys -t "=$xa:" x
+set -l xnote2 ''
+for i in (seq 30)
+    set -l r2 (command tmux -L $sock capture-pane -p -t "=$xa:")[2]
+    set xnote2 (string trim -r -- "$r2")
+    test "$xnote2" = '  hid x2'; and break
+    sleep 0.1
+end
+set -l xrows2 (string match -v -- '#*' < $xxf | string split -f1 \t | sort)
+t "app v4: a second later x is taken again -- the next project hides and row 2 reads hid <name>" "  hid x2|$xx/x1 $xx/x2" "$xnote2|$xrows2"
+command tmux -L $sock send-keys -t "=$xa:" abc
+sleep 1
+set -l xr2 (command tmux -L $sock capture-pane -p -t "=$xa:")[2]
+set -l xnote3 (string trim -r -- "$xr2")
+t "app v4: a burst the app drains (abc in one call) leaves the notice: row 2 still reads hid <name>" "  hid x2" "$xnote3"
+for p in $xpids; kill $p 2>/dev/null; end
+rm -rf $pj $xx $tmux_lives_project_cache $xxf
+cleanup
+
 # After a kill the pointer goes to a live neighbor: the row after when that is live, else the row before -- never
 # the gray row that slides into its place. The list is [0, three live claude sessions, ▸ inactive (1)]. The middle
 # one is killed first: the pointer goes to the row after it (a pointer that prefers the row before cannot pass).
@@ -10794,12 +10903,17 @@ set -l knptr1 (__tcg_screen_has "=$kna:" "*▐ $knlast*" 40; and echo 1; or echo
 set -l knnote1 (command tmux -L $sock capture-pane -p -t "=$kna:")[2]
 set -l kndead1 (command tmux -L $sock has-session -t "=$knmid" 2>/dev/null; and echo 0; or echo 1)
 t "app v4: killing a live claude row between two live ones -- the session is gone, the pointer is on the row after it, row 2 reads killed <name>" "1 1 1 1" "$(test -n "$knmid"; and echo 1; or echo 0) $kndead1 $knptr1 $(string match -q -- "  killed $knmid*" "$knnote1"; and echo 1; or echo 0)"
+sleep 1.1                             # an x within a second of the last is not taken
 command tmux -L $sock send-keys -t "=$kna:" x
 __tcg_screen_has "=$kna:" "*kill $knlast ?*" 30 >/dev/null
 command tmux -L $sock send-keys -t "=$kna:" y
 set -l knptr (__tcg_screen_has "=$kna:" "*▐ $knfirst*" 40; and echo 1; or echo 0)
 set -l knnote (command tmux -L $sock capture-pane -p -t "=$kna:")[2]
 set -l kndead (command tmux -L $sock has-session -t "=$knlast" 2>/dev/null; and echo 0; or echo 1)
+# The notice outlives the 3 s refresh: only a key that is taken clears it.
+sleep 3.5
+set -l knnote3 (command tmux -L $sock capture-pane -p -t "=$kna:")[2]
+t "app v4 (non-regression): the kill notice outlives a refresh -- 3.5 s later row 2 still reads killed <name>" 1 "$(test -n "$knlast"; and string match -q -- "  killed $knlast*" "$knnote3"; and echo 1; or echo 0)"
 command tmux -L $sock send-keys -t "=$kna:" j
 set -l knback 0
 for i in (seq 30)
@@ -10812,6 +10926,56 @@ for p in $knpids; kill $p 2>/dev/null; end
 rm -rf $pj $kn $tmux_lives_project_cache
 cleanup
 functions -e __tcg_kn_ptr
+
+# x then y on a session renamed while the prompt waited (the status tick renames sessions): nothing was killed, so row 2
+# reads could not kill <name> and the pointer stays on the row. The list is [0, ren1]: a pointer sent to a neighbor
+# lands on 0.
+# - ren1 runs claude --name rk, so its row reads rk under either name; the prompt names the session
+# - first with the landing close wiring (the kill is __tcz_session_close's), then without it (the app's own kill)
+function __tcg_rk_note --argument-names target --description 'poll (≤ 3 s) until row 2 of <target> is a kill notice; print it, trailing blanks trimmed'
+    set -l note ''
+    for i in (seq 30)
+        set -l r2 (command tmux -L $sock capture-pane -p -t $target)[2]
+        set note (string trim -r -- "$r2")
+        string match -qr '^  (killed|could not kill) ' -- "$note"; and break
+        sleep 0.1
+    end
+    echo $note
+end
+fresh_server
+set -l pj $tmux_lives_claude_projects_dir
+rm -rf $pj; rm -f $tmux_lives_project_cache
+__tcg_wiring $lcat
+command tmux -L $sock new-session -d -s ren1 -c /tmp "$shimdir/claude --name rk"
+set -l rk (__tcz_landing_new)
+sleep 30 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =$rk" /dev/null >/dev/null 2>&1 &
+set -l rkpids (jobs -p)
+__tcg_client_on $rk >/dev/null
+__tcg_ready "=$rk:" '*d detach*'
+for i in (seq 6)
+    __tcg_screen_has "=$rk:" '*▐ rk*' 5; and break
+    command tmux -L $sock send-keys -t "=$rk:" j
+end
+command tmux -L $sock send-keys -t "=$rk:" x
+set -l rkask (__tcg_screen_has "=$rk:" '*kill ren1 ?*' 30; and echo 1; or echo 0)
+command tmux -L $sock rename-session -t =ren1 ren2
+command tmux -L $sock send-keys -t "=$rk:" y
+set -l rknote (__tcg_rk_note "=$rk:")
+set -l rkptr (__tcg_screen_has "=$rk:" '*▐ rk*' 20; and echo 1; or echo 0)
+set -l rkalive (command tmux -L $sock has-session -t =ren2 2>/dev/null; and echo 1; or echo 0)
+t "app v4: x then y on a session renamed while the prompt waited (landing wiring) -- row 2 reads could not kill <name>, the pointer stays on its row, the session lives on under its new name" "1|  could not kill ren1|1 1" "$rkask|$rknote|$rkptr $rkalive"
+command tmux -L $sock set-hook -gu pane-died
+sleep 1.1                             # an x within a second of the last is not taken
+command tmux -L $sock send-keys -t "=$rk:" x
+set -l rkask2 (__tcg_screen_has "=$rk:" '*kill ren2 ?*' 30; and echo 1; or echo 0)
+command tmux -L $sock rename-session -t =ren2 ren3
+command tmux -L $sock send-keys -t "=$rk:" y
+set -l rknote2 (__tcg_rk_note "=$rk:")
+set -l rkalive2 (command tmux -L $sock has-session -t =ren3 2>/dev/null; and echo 1; or echo 0)
+t "app v4: ... and without the landing wiring -- row 2 reads could not kill <name>, the session lives on" "1|  could not kill ren2|1" "$rkask2|$rknote2|$rkalive2"
+for p in $rkpids; kill $p 2>/dev/null; end
+cleanup
+functions -e __tcg_rk_note
 
 # --- switch mode: the landing app as the switcher, run in a pane for a real client ---
 # - client C sits on session a; the app runs in its own session sw, so capture-pane and send-keys reach it
