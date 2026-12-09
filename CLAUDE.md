@@ -155,7 +155,7 @@ stub. Copy that prologue into any new suite. See `[[tmux_test_isolation]]`.
 `<digits>-<hex6>.tsv` files. Any suite that can start a landing app must export
 `tmux_lives_claude_projects_dir` / `tmux_lives_project_cache` (auto, categorize, install do). Real-cache
 brackets check this run's **footprint** (seam rows, its own fixture folders — a row's last field — no data
-rows left under the v2 header), never an mtime: the user's landing apps rewrite `projects.tsv` mid-run.
+rows left under its header), never an mtime: the user's landing apps rewrite `projects.tsv` mid-run.
 
 ---
 
@@ -269,9 +269,7 @@ Ghostty). Gated to **tmux ≥3.7** (3.3a never answers DECRQM, so it's immune); 
 numeric compare gets 3.10 > 3.7 wrong). Universal `tmux_lives_sync_terminals`, fragment argv[18]; it and
 `tmux_lives_cursor_style` are **`set -U`-only** (no `setup` setter — known wart).
 
-⚠ **Three testing traps here** (unknown feature names accepted silently, vacuous parse tests on a
-malformed `source-file` line, quote-mutations that still work because tmux concatenates adjacent quoted
-strings) — see `[[shellfish_cursor_flicker]]`.
+⚠ **Three testing traps here** — see `[[shellfish_cursor_flicker]]`.
 
 ---
 
@@ -340,8 +338,7 @@ Reverse-engineered from palettes the user had already praised, then confirmed 7/
 ### Still open
 
 **All six arrangements place `text` at ramp index 1 or 7** (both ends of the chroma curve), so at
-`peakPos ≈ 0.5`, `text` renders at C 0.011–0.013. Not blocking — a curated recipe can avoid a mid-ramp
-`peakPos` if it matters.
+`peakPos ≈ 0.5`, `text` renders at C 0.011–0.013.
 
 ### OKLCH facts that make an assertion unsatisfiable if guessed
 
@@ -515,7 +512,7 @@ match (it left the bar's ✦ empty on every macwork session).
 
 Spec: `docs/superpowers/specs/2026-09-26-landing-session-design.md`.
 Every automatic entry (login, outside-tmux `picker`, new ShellFish tab) and every closing tab lands on a
-per-tab `_landing-N` chooser (`claude`: live sessions, a box per directory; then `general`).
+per-tab `_landing-N` chooser (`general`, then `claude`: live sessions, then one `▸ inactive (N)` row).
 
 - **Identity is the NAME**, never a session option: `__tcz_is_landing` (categorizer) and `__tmux_is_landing`
   (shell side) must agree; `__tcz_free_name <prefix> <taken…>` mints `gen-N` and `_landing-N`. **Kill
@@ -538,17 +535,25 @@ per-tab `_landing-N` chooser (`claude`: live sessions, a box per directory; then
   window opened inside landing to a `gen-N` in `$HOME`.
 - **App** — diff-painted (idle refresh: no write); live rows every 3 s (15 s once idle; seams
   `tmux_lives_landing_idle_after`/`_idle_refresh`), projects every 10th pass. `n` new shell, `d` detaches,
-  `q`/Esc no-ops in landing mode (one `__tcz_popup_readkey` token). Held moves: no capture, `__tcz_pf_keep`
+  `q`/Esc no-ops in landing mode. Held moves: no capture, `__tcz_pf_keep`
   reuses the last preview.
-- **v3.1** — the category carries the layout: `claude` live (overview order), `<group>` idle, `older`,
-  `general` (running folded in, last). `__tcz_popup_list_row` draws a row with a right rail;
+- **v4** — the category carries the layout: `general` (running folded in) first, `claude` live (overview order),
+  then the fold rows (`__tcz_landing_fold_categories`): `inactive` stands for every idle project; the model's
+  `--open` lists the recent ones by `<group>` plus `older`, `--all` everything (until the app restarts).
+  Up/Down wrap, page keys stop. `__tcz_popup_list_row` draws a row with a right rail;
   `__tcz_popup_list_lines` records `__tcz_pl_row/_line/_first`, memo-copied to `__tcz_pf_rrow/_rline/_rfirst`.
-  Paint: top line, badge + legend, `__tcz_landing_header_line`, frame; mode color (203/37): top line, badge,
-  header line, divider; glyphs: `__tcz_landing_frame_glyphs`. `landing switch <client> [--take]` = the
-  switcher: no settle, Esc/actions close it, `x` on the current session lands the client.
-- **Projects** — category = group (`__tcz_landing_groups`); 21+ days → the `older` row (seam
-  `tmux_lives_landing_older_after`). Interactive transcripts only; awk reads them by `getline` (its main
-  loop aborts on an unreadable file). `projects.tsv` v2: header + 4 fields.
+  Paint: top line, badge + legend, header line, frame, in the mode color (203/37); glyphs:
+  `__tcz_landing_frame_glyphs`. `landing switch <client> [--take]` = the switcher: no settle, Esc/actions
+  close it, `x` on the current session lands the client.
+- **x** — live row: `__tcz_landing_confirm`, kill, pointer to a live neighbor. Gray row: `__tcz_landing_hide`
+  (a fold row asks first). ⚠ An `x` within 1 s of the last `x` is ignored. `__tcz_lp_note` (`killed`/`hid`/`could not …`) replaces the legend until the
+  next taken key; it is in the paint key.
+- **Projects** — category = group (`__tcz_landing_groups`); 21+ days → `older` (seam
+  `tmux_lives_landing_older_after`). A project needs an interactive transcript with a typed prompt and is dated
+  by its last turn, never later than the file's mtime: one awk per changed directory, whole files by `getline`.
+  ⚠ A directory written in the last 60 s keeps its cached row
+  (seam `tmux_lives_project_settle`). `projects.tsv` v3: header + 4
+  fields, cwd last; `projects-hidden.tsv` beside it (`folder`, `date`); `__tcz_read_file`/`__tcz_write_file`.
 - **Input** — a key acts only alone: with more already pending it is typed-ahead or pasted text (ShellFish
   types `cd "<dir>"`⏎ into each new tab), drained to a 0.3 s gap unless a held move; CR LF is one ⏎. Every
   non-move key is drained until a quiet second after the first paint, 2 s at most (settle; tests:
@@ -560,21 +565,19 @@ per-tab `_landing-N` chooser (`claude`: live sessions, a box per directory; then
   `script` forwards EOF as Ctrl-D and detaches within ~100 ms.
 - `pane-died` is **window-scoped** (`show-hooks -gw`, not `-g`); `show-hooks` lists *unset* hook names, so
   assert on the `[N]` form. Test servers need `-f /dev/null` or the live fragment's hooks fire in them.
-- A throwaway-server rehearsal needs `HOME` redirected, the fragment's `run '~/.tmux/plugins/tpm/tpm'` line
-  stripped (TPM would load the real resurrect/continuum), and `set -g default-command /bin/sh` (a login
-  `sh` resets `PATH` via `/etc/profile`, so the shim and fake `claude` vanish).
+- Throwaway-server rehearsal recipe: `[[landing-session]]`.
 
 ---
 
-## Current state — 2026-12-01
+## Current state — 2026-12-08
 
-Everything through the autostart fixes (`92d18fc`) is live on rocket. **Next: the approved landing build**
-— typed-prompt discovery, `x` hides an idle project, a killed-session notice, orange claude boxes
-(`[[landing-session]]`). Then the workspace-TUI sidebar; mockups `06`–`19` in `artifacts/mockgen/chooser-v3/`.
+Everything through the autostart fixes (`92d18fc`) is live on rocket. **Chooser v4 (CODESHA) is merged and
+awaits `fisher update` + a device smoke test**. Next: the
+workspace-TUI sidebar; type-to-filter is deferred (`[[landing-session]]`). ⛔ Vault on hold since 12-08: the
+landing spec's vault copy is pending.
 
-**Autostart needs a terminal and skips VS Code** (`__tmux_should_autostart`: `isatty` stdin+stdout, not
-`TERM_PROGRAM=vscode`, not `VSCODE_RESOLVING_ENVIRONMENT`): VS Code Remote-SSH's environment probe is an
-interactive login fish, and exec'ing tmux there broke its Open Folder.
+**Autostart needs a terminal and skips VS Code** (`__tmux_should_autostart`): VS Code Remote-SSH's
+environment probe is an interactive login fish, and exec'ing tmux there broke its Open Folder.
 
 ### Theme work — ON HOLD since 2026-09-21/22
 
@@ -591,13 +594,12 @@ Target: the seed **verbatim** + its shades + greys (colour calls are Claude's); 
 
 ### Open
 
-- **Theme picker 20 s scroll lockups** (10-02) did not reproduce: suspects iPad network jitter and a busy
-  pane redrawn under the popup. An idle picker repaints after a resize only on the next key.
+- **Theme picker 20 s scroll lockups** (10-02) did not reproduce.
+- README's `--polarity`/`--range` retired-settings line — unverified.
 - **iTerm2 real host** — wanted (`OSC 1337 RemoteHost`), deferred 2026-10-01.
 - **Login hardening pending:** a landing session that vanishes before the attach `exec` ends the SSH login
   (`has-session` guard). Related: the login `exec`s tmux, so detach ends SSH — the user said skip (12-01).
 - `close`'s help row still says "and exit" (a test pins it); with landing on the tab lands instead.
-- README's `--polarity`/`--range` retired-settings line — unverified.
 
 ---
 
