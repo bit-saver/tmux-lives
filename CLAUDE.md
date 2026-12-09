@@ -571,7 +571,7 @@ per-tab `_landing-N` chooser (`general`, then `claude`: live sessions, then one 
 
 ## Current state — 2026-12-08
 
-Everything through the autostart fixes (`92d18fc`) is live on rocket. **Chooser v4 (CODESHA) is merged and
+Everything through the autostart fixes (`92d18fc`) is live on rocket. **Chooser v4 (`db343b4`) is merged and
 awaits `fisher update` + a device smoke test**. Next: the
 workspace-TUI sidebar; type-to-filter is deferred (`[[landing-session]]`). ⛔ Vault on hold since 12-08: the
 landing spec's vault copy is pending.
