@@ -16,8 +16,10 @@ set -g __tcz_self (path resolve (status filename))
 set -g __tcz_landing_cmd sh -c 'exec fish --no-config "$0" landing 2>/dev/null' $__tcz_self
 # The chooser's project groups, in display order: a project row's category is its group.
 set -g __tcz_landing_groups projects workspace work other
+# The rows that fold idle projects away, Enter opening each one level: the older row, the inactive row.
+set -g __tcz_landing_fold_categories older inactive
 # The row categories with no session behind them: an idle project's group, or a row that folds projects away.
-set -g __tcz_landing_idle_categories $__tcz_landing_groups older inactive
+set -g __tcz_landing_idle_categories $__tcz_landing_groups $__tcz_landing_fold_categories
 # The landing frame's glyphs, drawn in the mode color: the header line, its junction over the divider, the divider,
 # the top line. The first three are eighth blocks; for a terminal that lacks them, ─ ┬ │ draw the same frame.
 set -g __tcz_landing_frame_glyphs ▔ ▕ ▕ ─
@@ -1406,18 +1408,21 @@ function __tcz_write_file --argument-names file --description '__tcz_write_file 
     return 0
 end
 
-function __tcz_hidden_read --description 'lines "folder\tdate": the projects hidden with x (__tcz_claude_project_hidden); nothing when the file is missing or lacks its header'
-    set -l file (__tcz_claude_project_hidden)
+function __tcz_read_file --argument-names file head --description '__tcz_read_file <file> <head>: the lines of <file> after its first, when that first line is <head>; nothing when <file> is missing or opens with anything else'
     test -r "$file"; or return 0
-    set -l head 1
+    set -l first 1
     while read -l line
-        if test $head -eq 1
-            test "$line" = "$__tcz_proj_hidden_head"; or return 0
-            set head 0
+        if test $first -eq 1
+            test "$line" = "$head"; or return 0
+            set first 0
             continue
         end
-        string match -qr '^[^\t]+\t[0-9]+$' -- $line; and echo $line
+        printf '%s\n' "$line"
     end < $file
+end
+
+function __tcz_hidden_read --description 'lines "folder\tdate": the projects hidden with x (__tcz_claude_project_hidden); nothing when the file is missing or lacks its header'
+    __tcz_read_file (__tcz_claude_project_hidden) $__tcz_proj_hidden_head | string match -r '^[^\t]+\t[0-9]+$'
 end
 
 function __tcz_landing_hide --description '__tcz_landing_hide <"folder\tdate"...>: hide these projects from discovery until a conversation newer than <date> exists there; a folder already hidden takes the new date. False when the hidden file could not be written.'
@@ -1437,18 +1442,10 @@ function __tcz_claude_projects --description 'lines "folder\tdate" (epoch second
 
     # Rows: dir, its newest transcript's mtime (the key), the directory's date, that conversation's cwd.
     set -l cdirs; set -l ckeys; set -l cdates; set -l ccwds
-    if test -r "$cache"
-        set -l head 1
-        while read -l line
-            if test $head -eq 1
-                test "$line" = "$__tcz_proj_cache_head"; or break
-                set head 0
-                continue
-            end
-            set -l f (string split -m 3 $TAB -- $line)
-            test (count $f) -eq 4; or continue
-            set -a cdirs $f[1]; set -a ckeys $f[2]; set -a cdates $f[3]; set -a ccwds $f[4]
-        end < $cache
+    for line in (__tcz_read_file $cache $__tcz_proj_cache_head)
+        set -l f (string split -m 3 $TAB -- $line)
+        test (count $f) -eq 4; or continue
+        set -a cdirs $f[1]; set -a ckeys $f[2]; set -a cdates $f[3]; set -a ccwds $f[4]
     end
 
     # Directories named after a folder that is never a project are not read at all: a generic
@@ -1639,13 +1636,9 @@ end
 
 function __tcz_landing_model --argument-names self --description '__tcz_landing_model <self> [--open|--all] [-- <discovery rows>]: chooser rows "target\tcategory\tmark\tlast\tdisplay" for <self> (mark 2: a client of my device is on it, 1: some client). Live general, then live claude sessions (most recently attached first), then every idle project behind "▸ inactive (N)"; --open: the recent ones by group and "▸ older (N)"; --all: all of them.'
     set -e argv[1]
-    # How far the gray rows are opened: 0 folded, 1 the recent projects, 2 all of them.
-    set -l level 0
-    if test "$argv[1]" = --open
-        set level 1; set -e argv[1]
-    else if test "$argv[1]" = --all
-        set level 2; set -e argv[1]
-    end
+    # How far the gray rows are opened: empty (folded), --open or --all.
+    set -l depth
+    contains -- "$argv[1]" --open --all; and set depth $argv[1]; and set -e argv[1]
     set -l TAB (printf '\t')
     set -l cpids; set -l csess
     set -l me; set -l meact -1
@@ -1707,7 +1700,7 @@ function __tcz_landing_model --argument-names self --description '__tcz_landing_
     end
     set -l after (__tcz_landing_older_after)
     set -l now
-    set -l pf; set -l pm; set -l pa           # each listed project's folder, date and age
+    set -l pf; set -l pm; set -l pa           # each listed project's folder, date and age in seconds
     set -l nold 0
     for line in $disc
         set -l f (string split -m 1 $TAB -- $line)
@@ -1722,19 +1715,13 @@ function __tcz_landing_model --argument-names self --description '__tcz_landing_
         end
         test -n "$now"; or set now (date +%s)
         set -l secs (math $now - $f[2])
-        if test $level -lt 2; and test $secs -gt $after
+        if test "$depth" != --all; and test $secs -gt $after
             set nold (math $nold + 1)
             continue
         end
-        set -a pf $f[1]; set -a pm $f[2]; set -a pa (__tcz_age $secs)
+        set -a pf $f[1]; set -a pm $f[2]; set -a pa $secs
     end
     set -l pg (__tcz_landing_group_of $pf)
-    set -l prows
-    set -l i 0
-    for folder in $pf
-        set i (math $i + 1)
-        set -a prows (printf '%s\t%s\t0\t%s\t%s · %s' $folder $pg[$i] $pm[$i] (path basename -- $folder) $pa[$i])
-    end
     # general first, then the claude section: its live sessions, then the gray rows.
     for r in $grows
         printf '%s\n' $r
@@ -1742,7 +1729,7 @@ function __tcz_landing_model --argument-names self --description '__tcz_landing_
     for r in $crows
         printf '%s\n' $r
     end
-    if test $level -eq 0; and test (count $pf) -gt 0
+    if test -z "$depth"; and test (count $pf) -gt 0
         # Folded: one row for every idle project; its `last` field says what Enter shows.
         set -l parts
         for g in $__tcz_landing_groups
@@ -1752,6 +1739,12 @@ function __tcz_landing_model --argument-names self --description '__tcz_landing_
         test $nold -gt 0; and set -a parts "older $nold"
         printf 'inactive\tinactive\t0\t%s\t▸ inactive (%s)\n' (string join ' · ' -- $parts) (math (count $pf) + $nold)
         return
+    end
+    set -l prows
+    set -l i 0
+    for folder in $pf
+        set i (math $i + 1)
+        set -a prows (printf '%s\t%s\t0\t%s\t%s · %s' $folder $pg[$i] $pm[$i] (path basename -- $folder) (__tcz_age $pa[$i]))
     end
     for g in $__tcz_landing_groups
         string match -- "*$TAB$g$TAB*" $prows
@@ -2090,7 +2083,7 @@ function __tcz_landing --argument-names mode client --description 'the landing a
             case pgdn
                 test $n -gt 0; and set sel (math "min($n - 1, $sel + max(1, $rows - 4))")
             case enter r n
-                if test $tok = enter; and contains -- "$row[2]" inactive older
+                if test $tok = enter; and contains -- "$row[2]" $__tcz_landing_fold_categories
                     # A row that folds projects away: open it, one level per row.
                     set depth --open
                     test "$row[2]" = older; and set depth --all
@@ -2137,8 +2130,8 @@ function __tcz_landing --argument-names mode client --description 'the landing a
                         end
                         set -l noun projects
                         test (count $victims) -eq 1; and set noun project
-                        set what (count $victims)" older $noun"
-                        test "$row[2]" = inactive; and set what "all "(count $victims)" inactive $noun"
+                        set what (count $victims)" $row[2] $noun"
+                        test "$row[2]" = inactive; and set what "all $what"
                         __tcz_landing_confirm "hide $what"; or set victims
                     end
                     if test (count $victims) -gt 0
@@ -2303,7 +2296,7 @@ function __tcz_popup_list_row --argument-names listwidth sel current row --descr
     set -l sc 208; set -l rc 208; set -l textw (math $listwidth - 5)
     if test "$cat" = general
         set sc 2; set rc 2
-    else if contains -- "$cat" older inactive
+    else if contains -- "$cat" $__tcz_landing_fold_categories
         set rc 245
     end
     # Only a live row can be current: the inactive and older rows and an idle project are no session.
@@ -2337,7 +2330,7 @@ function __tcz_popup_list_row --argument-names listwidth sel current row --descr
         set -l nm (string sub -l $nl -- "$shown")
         set -l age (string sub -s (math $nl + 1) -- "$shown")
         set text (printf '\e[38;5;247m%s\e[38;5;243m%s\e[39m' "$nm" "$age")
-    else if contains -- "$cat" older inactive
+    else if contains -- "$cat" $__tcz_landing_fold_categories
         set text (printf '\e[38;5;247m%s\e[39m' "$shown")
     else if test $iscur -eq 1
         set text (printf '\e[38;5;179m%s\e[39m' "$shown")
@@ -2386,7 +2379,7 @@ function __tcz_popup_list_lines --argument-names listwidth selidx current --desc
         if test -n "$rbox"; and test "$rbox" != "$box"
             # The box rule runs from the rail's gap to the ╮ two columns in, the name centered in it.
             set -l c 208; set -l word " $rbox "
-            if contains -- "$rbox" older inactive
+            if contains -- "$rbox" $__tcz_landing_fold_categories
                 set c 245; set word ''
             end
             set -l span (math "max(0, $listwidth - 4)")

@@ -193,12 +193,12 @@ functions -e __tcp_iscur
 set -l LN (printf '%s\n' (printf 'averylongsessionname\tclaude\t1\t0\taverylongsessionname') (printf 'averylongsession2\tgeneral\t1\t0\taverylongsession2') | __tcz_popup_list_lines 12 0 '')
 set -l lnw
 for l in $LN; set -a lnw (string length --visible -- (vis "$l")); end
-t "v3.1 list: at 12 columns every line keeps the width (4 lines)" "4 12" "$(count $LN) $(printf '%s\n' $lnw | sort -u | string join ,)"
-t "v3.1 list: a narrow row drops its marker and truncates its name" 1 (string match -q -- '*…*' (vis $LN[2]); and not string match -q -- '*attached*' (vis $LN[2]); and echo 1; or echo 0)
+t "v4 list: at 12 columns every line keeps the width (4 lines)" "4 12" "$(count $LN) $(printf '%s\n' $lnw | sort -u | string join ,)"
+t "v4 list: a narrow row drops its marker and truncates its name" 1 (string match -q -- '*…*' (vis $LN[2]); and not string match -q -- '*attached*' (vis $LN[2]); and echo 1; or echo 0)
 set -l LL (printf 'supercalifragilistic\tclaude\t1\t0\tsupercalifragilisticexpialidocious\n' | __tcz_popup_list_lines 30 -1 '')
-t "v3.1 list: a long live name truncates with … and keeps its marker before the right rail" "30 1" "$(string length --visible -- (vis $LL[2])) $(string match -qr '….*\[attached\] │ $' -- (vis $LL[2]); and echo 1; or echo 0)"
+t "v4 list: a long live name truncates with … and keeps its marker before the right rail" "30 1" "$(string length --visible -- (vis $LL[2])) $(string match -qr '….*\[attached\] │ $' -- (vis $LL[2]); and echo 1; or echo 0)"
 set -l LE (printf 'sx\tgeneral\t0\t0\tok✅done\n' | __tcz_popup_list_lines 20 0 '')
-t "v3.1 list: a wide-character name keeps the row 20 columns" 20 (string length --visible -- (vis $LE[2]))
+t "v4 list: a wide-character name keeps the row 20 columns" 20 (string length --visible -- (vis $LE[2]))
 
 # ---------------------------------------------------------------------
 # __tcz_popup_clip — the BOTTOM h lines (most recent last), trailing blank
