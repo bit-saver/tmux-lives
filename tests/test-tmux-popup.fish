@@ -450,6 +450,24 @@ set -l ntvis (vis "$nl[1]")
 set -l nhvis (vis "$nl[3]")
 t "paint 50x30 (no preview): 30 rows; row 1 the plain coral top line, row 3 the plain header line, 49 columns each" "30 203$g[4] 1 1" "$(count $nl) $(__tcp_cell $nl[1] 1) $(test "$ntvis" = "$ntw"; and echo 1; or echo 0) $(test "$nhvis" = "$nhw"; and echo 1; or echo 0)"
 set -g __tcz_pe_prev; set -g __tcz_pe_force 1; set -e __tcz_lp_key
+# A notice takes the legend's place until it is cleared; it is part of the paint key.
+set -g __tcz_lp_note 'killed cp'
+__tcz_landing_paint 0 30 100 0 landing '' -- $BM > /dev/null
+set -l nt1 (string match -q -- (printf '\e[1;38;5;208m  killed cp\e[0m')'*' $__tcz_pe_prev[2]; and echo 1; or echo 0)
+set -l nt1b (string match -q -- '*LANDING*' (vis $__tcz_pe_prev[2]); and echo 0; or echo 1)
+set -g __tcz_lp_note ''
+__tcz_landing_paint 0 30 100 0 landing '' -- $BM > /dev/null
+set -l nt2rc $status
+set -l nt2 (string match -q -- ' LANDING  ↑↓ move*' (vis $__tcz_pe_prev[2]); and echo 1; or echo 0)
+t "paint v4: a notice replaces the badge and legend on row 2, bold orange; cleared, the same frame repaints with the legend" "1 1 0 1" "$nt1 $nt1b $nt2rc $nt2"
+# x says what it does on the selected row: hide on a gray row, kill on a live one.
+set -g __tcz_pe_prev; set -g __tcz_pe_force 1; set -e __tcz_lp_key
+__tcz_landing_paint 0 30 100 0 landing '' -- $BM > /dev/null
+set -l xl1 (vis $__tcz_pe_prev[2])
+__tcz_landing_paint 3 30 100 0 landing '' -- $BM > /dev/null
+set -l xl2 (vis $__tcz_pe_prev[2])
+t "paint v4: the legend reads x kill on a live row and x hide on a project row" "1 0 0 1" "$(string match -q -- '*x kill*' $xl1; and echo 1; or echo 0) $(string match -q -- '*x hide*' $xl1; and echo 1; or echo 0) $(string match -q -- '*x kill*' $xl2; and echo 1; or echo 0) $(string match -q -- '*x hide*' $xl2; and echo 1; or echo 0)"
+set -e __tcz_lp_note
 functions -e __tcp_cell
 functions -e tmux __tcz_popup_preview
 functions -c __tcp_preview_bak __tcz_popup_preview

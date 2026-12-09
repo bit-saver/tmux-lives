@@ -1383,10 +1383,55 @@ function __tcz_claude_project_cache --description 'pure: path to the discovery c
     end
 end
 
+function __tcz_claude_project_hidden --description 'pure: path to the hidden-projects FILE, beside the discovery cache: the cache path with .tsv replaced by -hidden.tsv, so the cache'"'"'s seam moves both'
+    string replace -r -- '(\.tsv)?$' -hidden.tsv (__tcz_claude_project_cache)
+end
+
 # The discovery cache's first line. A cache without it is ignored whole: its rows mean something else.
 set -g __tcz_proj_cache_head '# tmux-lives projects v3'
+# The hidden-projects file's first line; a file without it is ignored whole.
+set -g __tcz_proj_hidden_head '# tmux-lives hidden v1'
 
-function __tcz_claude_projects --description 'lines "folder\tdate" (epoch seconds), newest first: one per existing Claude project, from interactive conversations (entrypoint cli or none) with a typed prompt: dated by their newest last turn, its folder that one'"'"'s cwd via __tcz_claude_project_of. Cached in __tcz_claude_project_cache; a directory is re-read only when its newest transcript changes. Never fails over a cache write.'
+function __tcz_write_file --argument-names file --description '__tcz_write_file <file> <lines...>: replace <file> with <lines> through a temp beside it and a rename, then sweep the file'"'"'s stray temps (a writer killed between the two leaves one). Never fails: a write that cannot happen is skipped.'
+    set -l dir (path dirname -- $file)
+    test -d "$dir"; or mkdir -p "$dir" 2>/dev/null
+    # Temps are named after the file, so the sweep can only ever touch its own leftovers.
+    set -l tmp (mktemp "$file.XXXXXX" 2>/dev/null)
+    test -n "$tmp"; or return 0
+    printf '%s\n' $argv[2..] > $tmp
+    if mv $tmp "$file" 2>/dev/null
+        set -l strays $file.*       # a glob in `set`: no match is no error
+        set strays (string match -er '\.[A-Za-z0-9]{6}$' -- $strays)
+        test (count $strays) -gt 0; and rm -f -- $strays
+    end
+    return 0
+end
+
+function __tcz_hidden_read --description 'lines "folder\tdate": the projects hidden with x (__tcz_claude_project_hidden); nothing when the file is missing or lacks its header'
+    set -l file (__tcz_claude_project_hidden)
+    test -r "$file"; or return 0
+    set -l head 1
+    while read -l line
+        if test $head -eq 1
+            test "$line" = "$__tcz_proj_hidden_head"; or return 0
+            set head 0
+            continue
+        end
+        string match -qr '^[^\t]+\t[0-9]+$' -- $line; and echo $line
+    end < $file
+end
+
+function __tcz_landing_hide --description '__tcz_landing_hide <"folder\tdate"...>: hide these projects from discovery until a conversation newer than <date> exists there; a folder already hidden takes the new date'
+    set -l TAB (printf '\t')
+    set -l folders (string split -f1 $TAB -- $argv)
+    set -l keep
+    for line in (__tcz_hidden_read)
+        contains -- (string split -f1 $TAB -- $line) $folders; or set -a keep $line
+    end
+    __tcz_write_file (__tcz_claude_project_hidden) $__tcz_proj_hidden_head $keep $argv
+end
+
+function __tcz_claude_projects --description 'lines "folder\tdate" (epoch seconds), newest first: one per existing Claude project, from interactive conversations (entrypoint cli or none) with a typed prompt, dated by their newest last turn, its folder that one'"'"'s cwd via __tcz_claude_project_of. A project hidden with x stays out until a newer conversation. Cached in __tcz_claude_project_cache; a directory is re-read when its newest transcript changes.'
     set -l root (__tcz_claude_projects_dir)
     set -l cache (__tcz_claude_project_cache)
     set -l TAB (printf '\t')
@@ -1516,27 +1561,13 @@ function __tcz_claude_projects --description 'lines "folder\tdate" (epoch second
     test (count $ddirs) -eq (count $cdirs); or set changed 1
 
     if test "$changed" = 1
-        set -l cachedir (path dirname -- $cache)
-        test -d "$cachedir"; or mkdir -p "$cachedir" 2>/dev/null
-        # Temps are named after the cache file, so a sweep can only ever
-        # touch this cache's own leftovers (a writer killed between mktemp
-        # and mv -- a landing app whose session closes -- leaves one).
-        set -l tmp (mktemp "$cache.XXXXXX" 2>/dev/null)
-        if test -n "$tmp"
-            begin
-                printf '%s\n' $__tcz_proj_cache_head
-                set -l i 0
-                for d in $ddirs
-                    set i (math $i + 1)
-                    printf '%s\t%s\t%s\t%s\n' $d $dkeys[$i] "$ddates[$i]" "$dcwds[$i]"
-                end
-            end > $tmp
-            if mv $tmp "$cache" 2>/dev/null
-                set -l strays $cache.*       # a glob in `set`: no match is no error
-                set strays (string match -er '\.[A-Za-z0-9]{6}$' -- $strays)
-                test (count $strays) -gt 0; and rm -f -- $strays
-            end
+        set -l lines $__tcz_proj_cache_head
+        set -l i 0
+        for d in $ddirs
+            set i (math $i + 1)
+            set -a lines (printf '%s\t%s\t%s\t%s' $d $dkeys[$i] "$ddates[$i]" "$dcwds[$i]")
         end
+        __tcz_write_file $cache $lines
     end
 
     # Each conversation's folder -> its project (__tcz_claude_project_of); dedupe,
@@ -1556,6 +1587,20 @@ function __tcz_claude_projects --description 'lines "folder\tdate" (epoch second
         end
     end
 
+    test (count $ufolders) -gt 0; or return
+    # A hidden project stays out until a newer conversation exists there. A row whose project has
+    # one, or was not discovered at all (its folder is gone), leaves the file.
+    set -l hidden (__tcz_hidden_read)
+    set -l hkeep
+    for line in $hidden
+        set -l h (string split -m 1 $TAB -- $line)
+        set -l j (contains -i -- "$h[1]" $ufolders)
+        test -n "$j"; or continue
+        test "$udates[$j]" -gt "$h[2]"; and continue
+        set -e ufolders[$j]; set -e udates[$j]
+        set -a hkeep $line
+    end
+    test (count $hkeep) -eq (count $hidden); or __tcz_write_file (__tcz_claude_project_hidden) $__tcz_proj_hidden_head $hkeep
     test (count $ufolders) -gt 0; or return
     set -l rows
     set -l i 0
@@ -1778,7 +1823,7 @@ function __tcz_landing_start --argument-names folder how client --description 's
     return 1
 end
 
-function __tcz_landing_paint --description '__tcz_landing_paint <sel> <rows> <cols> <hold> <mode> <current> -- <model lines...>: paint the top line, badge and legend (SWITCHING and esc close when <mode> is switch, else LANDING), header line and frame, framed in the mode color, through the diff emitter. <hold> = 1: a held move, no capture, the preview kept. <current>: the session marked [current]. Returns 1, building nothing, when nothing shown changed.'
+function __tcz_landing_paint --description '__tcz_landing_paint <sel> <rows> <cols> <hold> <mode> <current> -- <model lines...>: paint the header (SWITCHING and esc close when <mode> is switch, else LANDING) and frame in the mode color, through the diff emitter; a notice in __tcz_lp_note replaces the badge and legend. <hold> = 1: a held move, the preview kept. <current>: the session marked [current]. Returns 1 when nothing shown changed.'
     set -l sel $argv[1]; set -l rows $argv[2]; set -l cols $argv[3]; set -l hold $argv[4]
     set -l mode $argv[5]; set -l current $argv[6]
     set -e argv[1..7]
@@ -1790,14 +1835,17 @@ function __tcz_landing_paint --description '__tcz_landing_paint <sel> <rows> <co
         set cap (tmux capture-pane -e -p -t (__tcz_session_target "$f[1]") 2>/dev/null)
     end
     # <hold> is in the key: the quiet repaint after a hold, same row, must not be skipped.
-    set -l key (string join \n -- $sel $rows $cols $hold "$mode" "$current" $model $cap | string collect)
+    set -l key (string join \n -- $sel $rows $cols $hold "$mode" "$current" "$__tcz_lp_note" $model $cap | string collect)
     if test "$__tcz_pe_force" != 1; and set -q __tcz_lp_key; and test "$key" = "$__tcz_lp_key"
         return 1
     end
     set -g __tcz_lp_key "$key"
     # The mode color says which app this is: coral for the landing app, teal for the switcher over a session.
     set -l mc 203; set -l badge LANDING
-    set -l keys '↑↓' move '⏎' open n new r resume x kill d detach
+    # x hides on a gray row and kills on a live one.
+    set -l xdo kill
+    contains -- "$f[2]" $__tcz_landing_idle_categories; and set xdo hide
+    set -l keys '↑↓' move '⏎' open n new r resume x $xdo d detach
     if test "$mode" = switch
         set mc 37; set badge SWITCHING
         set -a keys esc close
@@ -1808,6 +1856,8 @@ function __tcz_landing_paint --description '__tcz_landing_paint <sel> <rows> <co
     # Three header rows over the frame: the top line, the badge and legend, the header line.
     set -l top (printf '\e[38;5;%sm%s\e[0m' $mc (string repeat -n (math $cols - 1) $__tcz_landing_frame_glyphs[4]))
     set -l legend (printf '\e[1;7;38;5;%sm %s \e[0m' $mc $badge)(__tcz_legend_row 10 $keys)
+    # A notice (killed, hid) takes the badge and legend's place until the next key.
+    test -n "$__tcz_lp_note"; and set legend (printf '\e[1;38;5;208m  %s\e[0m' "$__tcz_lp_note")
     __tcz_popup_emit "$top" (__tcz_popup_truncate "$legend" (math $cols - 1)) (__tcz_landing_header_line $lay[1] $lay[2] $cols $mc) $frame
 end
 
@@ -1851,6 +1901,15 @@ function __tcz_now_ms --description 'milliseconds on a clock for short intervals
     end
 end
 
+function __tcz_landing_confirm --argument-names what --description 'ask "<what> ?  (y/n)" on the legend'"'"'s row and read one key: true on y or Y. Sets __tcz_pe_force: the prompt overwrote the legend, so the next paint is a full one.'
+    printf '\e[2;1H\e[K\e[1;38;5;208m  %s ?  (y/n)\e[0m' "$what"
+    set -g __tcz_pe_force 1
+    stty min 1 time 0 2>/dev/null
+    set -l ans ''
+    dd bs=1 count=1 2>/dev/null | od -An -tx1 | string trim | read ans
+    test "$ans" = 79; or test "$ans" = 59
+end
+
 function __tcz_landing --argument-names mode client --description 'the landing app: a full-pane chooser that never exits on its own (q and Esc are no-ops; pane-died respawns a crash). `switch <client> [--take]`: the switcher, the same app in a popup over <client>'"'"'s session -- that session marked [current] under the pointer, no settle window; an action, d, q or Esc closes it.'
     set -l TAB (printf '\t')
     set -l take ''
@@ -1880,6 +1939,7 @@ function __tcz_landing --argument-names mode client --description 'the landing a
     set -g __tcz_pe_prev
     set -g __tcz_pe_force 1
     set -e __tcz_lp_key
+    set -g __tcz_lp_note ''
     set -l model; set -l disc; set -l sel 0; set -l size ''
     set -l stale 1                    # re-snapshot on the next turn
     set -l pass 0                     # 0 = the idle-project list is due
@@ -2014,6 +2074,8 @@ function __tcz_landing --argument-names mode client --description 'the landing a
         contains -- $tok up down pgup pgdn; and set hold 1
         set -l n (count $model)
         set -l row (string split \t -- $model[(math $sel + 1)])
+        # A notice lasts until the next key.
+        contains -- $tok timeout quiet; or set -g __tcz_lp_note ''
         switch $tok
             case timeout
                 set stale 1
@@ -2058,14 +2120,35 @@ function __tcz_landing --argument-names mode client --description 'the landing a
                 set -l others (tmux list-clients -t "=$self" -F '#{client_name}' 2>/dev/null)
                 test (count $others) -eq 0; and tmux kill-session -t "=$self" 2>/dev/null
             case kill
-                # Live rows only: a project, the inactive row or the older row has no session to kill.
-                test -n "$row[1]"; and not contains -- "$row[2]" $__tcz_landing_idle_categories; or continue
-                printf '\e[2;1H\e[K\e[1;38;5;208m  kill %s ?  (y/n)\e[0m' "$row[1]"
-                set -g __tcz_pe_force 1       # the prompt overwrote the legend
-                stty min 1 time 0 2>/dev/null
-                set -l ans ''
-                dd bs=1 count=1 2>/dev/null | od -An -tx1 | string trim | read ans
-                if test "$ans" = 79; or test "$ans" = 59   # y / Y
+                test -n "$row[1]"; or continue
+                if contains -- "$row[2]" $__tcz_landing_idle_categories
+                    # A gray row: hide what it stands for. A row that stands for many projects asks first.
+                    set -l victims; set -l what
+                    if contains -- "$row[2]" $__tcz_landing_groups
+                        set victims "$row[1]$TAB$row[4]"
+                        set what (path basename -- $row[1])
+                    else
+                        set -l now (date +%s); set -l after (__tcz_landing_older_after)
+                        for r in (__tcz_landing_model "$self" --all -- $disc)
+                            set -l f (string split -m 4 \t -- $r)
+                            contains -- "$f[2]" $__tcz_landing_groups; or continue
+                            test "$row[2]" = older; and test (math $now - $f[4]) -le $after; and continue
+                            set -a victims "$f[1]$TAB$f[4]"
+                        end
+                        set -l noun projects
+                        test (count $victims) -eq 1; and set noun project
+                        set what (count $victims)" older $noun"
+                        test "$row[2]" = inactive; and set what "all "(count $victims)" inactive $noun"
+                        __tcz_landing_confirm "hide $what"; or set victims
+                    end
+                    if test (count $victims) -gt 0
+                        __tcz_landing_hide $victims
+                        set -g __tcz_lp_note "hid $what"
+                    end
+                    set stale 1; set pass 0
+                    continue
+                end
+                if __tcz_landing_confirm "kill $row[1]"
                     if __tcz_landing_ready
                         # Its tabs land on landing, like any closing session.
                         __tcz_session_close $row[1]
@@ -2075,6 +2158,16 @@ function __tcz_landing --argument-names mode client --description 'the landing a
                     end
                     # The switcher's own session is gone and its client landed or detached: nothing is left to switch.
                     test "$row[1]" = "$current"; and break
+                    set -g __tcz_lp_note "killed $row[1]"
+                    # The pointer goes to a live neighbor -- the row after, else the one before: the
+                    # killed session's project is idle now and would turn up in its place.
+                    for i in (math $sel + 2) $sel
+                        test $i -ge 1; and test $i -le $n; or continue
+                        set -l nb (string split -m 2 \t -- $model[$i])
+                        contains -- "$nb[2]" $__tcz_landing_idle_categories; and continue
+                        set sel (math $i - 1)
+                        break
+                    end
                 end
                 set stale 1; set pass 0
             case d

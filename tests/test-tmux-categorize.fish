@@ -10035,6 +10035,40 @@ for r in (__tcz_claude_projects)
     set -a epgot (string replace \t : -- $r)
 end
 t "discovery v4: timestamps become epoch seconds as date(1) computes them (a leap day, both year ends, the day after February, a century leap day)" "$(printf '%s\n' $epwant | sort)" "$(printf '%s\n' $epgot | sort)"
+
+# --- chooser v4: hidden projects ---
+rm -rf $pj; rm -f $tmux_lives_project_cache
+set -l hfile (__tcz_claude_project_hidden)
+rm -f $hfile
+mkdir -p $pj/-ha $pj/-hb $dv/ha $dv/hb
+set -l hw (date -u -d '2 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+__tcg_conv $pj/-ha/s.jsonl $dv/ha $hw
+__tcg_conv $pj/-hb/s.jsonl $dv/hb $hw
+set -l hrows (__tcz_claude_projects)
+set -l harow (string match -- "$dv/ha"\t'*' $hrows)
+__tcz_landing_hide $harow
+__tcz_landing_hide $harow
+set -l hafter (__tcz_claude_projects | string split -f1 \t)
+set -l hlines (cat $hfile)
+t "hidden: the file sits beside the cache, named after it" (string replace -r -- '\.tsv$' -hidden.tsv $tmux_lives_project_cache) "$hfile"
+t "hidden: a hidden project is left out and the other stays; the file is its header and one row (hiding twice adds none)" "$dv/hb|# tmux-lives hidden v1|$harow|2" "$hafter|$hlines[1]|$hlines[2]|$(count $hlines)"
+# A newer conversation there shows it again, and its row leaves the file.
+__tcg_conv $pj/-ha/s2.jsonl $dv/ha now
+set -l hback (__tcz_claude_projects | string split -f1 \t | sort | string join ' ')
+set -l hleft (string match -v -- '#*' < $hfile | count)
+t "hidden: a newer conversation shows the project again and its row leaves the file" "$dv/ha $dv/hb|0" "$hback|$hleft"
+# With nothing discovered the file is left alone; a hidden project whose folder is gone leaves it.
+__tcz_landing_hide (string match -- "$dv/hb"\t'*' (__tcz_claude_projects))
+set -l hsave $tmux_lives_claude_projects_dir
+set -g tmux_lives_claude_projects_dir $dv/no-such-root
+__tcz_claude_projects >/dev/null
+set -g tmux_lives_claude_projects_dir $hsave
+set -l hkept (string match -v -- '#*' < $hfile | count)
+rm -rf $dv/hb
+__tcz_claude_projects >/dev/null
+set -l hgone (string match -v -- '#*' < $hfile | count)
+t "hidden: with nothing discovered the file is left alone; a hidden project whose folder is gone leaves it" "1 0" "$hkept $hgone"
+rm -f $hfile
 rm -rf $pj $dv; rm -f $tmux_lives_project_cache
 
 # --- landing: claude project discovery — running-pane cwds ---
@@ -10435,7 +10469,7 @@ end
 # pointer on the older row, the pointer stays there -- it follows rows by target AND category (a target-only match
 # lands on that session instead).
 # HOME is redirected (exported before the server starts, so the landing pane inherits it). Opened, the list reads
-# [0, the live older and zz, pv (projects), fresh (other), ▸ older (1)]; revealed, [0, older, zz, zy, pv, ph
+# [0, the live older and zz, pv (projects), fresh (other), ▸ older (1)]; revealed, [0, older, zy, zz, pv, ph
 # (workspace, the one revealed), fresh]: the revealed row sits above the older row's old slot (a pointer that did
 # not move cannot pass) and below the first project row (a pointer sent to the first project row, not the first
 # row the reveal added, cannot pass).
@@ -10493,21 +10527,46 @@ command tmux -L $sock new-session -d -s zy -c /tmp "$shimdir/claude --name zy"
 set -l olzy (__tcg_screen_has "=$ola:" '*│ zy*' 50; and echo 1; or echo 0)
 set -l olkeep (__tcg_screen_has "=$ola:" '*▐ ▸ older (1)*' 1; and echo 1; or echo 0)
 t "app: after a refresh adds a row above it, the pointer stays on the older row beside a live session named older (it follows target and category)" "1 1" "$olzy $olkeep"
-# x on the older row has no session to kill: no prompt (it would read `kill older ?`), the app keeps drawing.
+# The legend says x hides here; x on the older row asks first, n keeps it.
+set -l olleg (__tcg_screen_has "=$ola:" '*x hide*' 10; and echo 1; or echo 0)
 command tmux -L $sock send-keys -t "=$ola:" x
-set -l olxold (__tcg_screen_has "=$ola:" '*kill older ?*' 15; and echo 1; or echo 0)
-command tmux -L $sock send-keys -t "=$ola:" Escape
-sleep 1
-set -l olxdraw (__tcg_screen_has "=$ola:" '*d detach*' 10; and echo 1; or echo 0)
+set -l olask (__tcg_screen_has "=$ola:" '*hide 1 older project ?  (y/n)*' 30; and echo 1; or echo 0)
+command tmux -L $sock send-keys -t "=$ola:" n
+# The legend is back once the refresh after n has run: only then can a missing older row tell.
+set -l olstay 0
+for i in (seq 30)
+    set -l scr (command tmux -L $sock capture-pane -p -t "=$ola:")
+    string match -q -- ' LANDING *' "$scr[2]"; or begin; sleep 0.1; continue; end
+    string match -q -- '*▐ ▸ older (1)*' $scr; and set olstay 1
+    break
+end
+t "app v4: on a gray row the legend reads x hide; x on the older row asks, naming how many; n keeps it" "1 1 1" "$olleg $olask $olstay"
 command tmux -L $sock send-keys -t "=$ola:" Enter
 set -l olshow (__tcg_screen_has "=$ola:" '*▐ ph · *' 30; and echo 1; or echo 0)
 set -l olgone (__tcg_screen_has "=$ola:" '*older (1)*' 1; and echo 0; or echo 1)
 set -l olon (command tmux -L $sock list-clients -F '#{session_name}' 2>/dev/null)
 t "app: Enter on the older row reveals it, pointer on it (the first row the reveal added, between two visible projects), the row gone, the tab still on its landing" "1 1 $ola" "$olshow $olgone $olon"
-t "app: x on the older row asks nothing (only a live row has a session to kill), and the app keeps drawing" "0 1" "$olxold $olxdraw"
+# x on a project row hides it at once: the row goes, row 2 says so until the next key, the file holds it.
+command tmux -L $sock send-keys -t "=$ola:" x
+set -l olhid2 0
+for i in (seq 30)
+    command tmux -L $sock capture-pane -p -t "=$ola:" | string match -q -- '*ph · *'; or begin; set olhid2 1; break; end
+    sleep 0.1
+end
+set -l olnote (command tmux -L $sock capture-pane -p -t "=$ola:")[2]
+set -l olhf (__tcz_claude_project_hidden)
+set -l olfile (string match -- "$olhome/workspace/ph"\t'*' < $olhf | count)
+command tmux -L $sock send-keys -t "=$ola:" j
+set -l olback 0
+for i in (seq 30)
+    set -l r2 (command tmux -L $sock capture-pane -p -t "=$ola:")[2]
+    string match -q -- ' LANDING *' "$r2"; and begin; set olback 1; break; end
+    sleep 0.1
+end
+t "app v4: x on a project row hides it with no question -- the row goes, row 2 reads hid <name>, the hidden file holds its folder, and the next key brings the legend back" "1 1 1 1" "$olhid2 $(string match -q -- '  hid ph*' "$olnote"; and echo 1; or echo 0) $olfile $olback"
 for p in $olpids; kill $p 2>/dev/null; end
 set -gx HOME $olhome_save
-rm -rf $pj $ol $olhome $tmux_lives_project_cache
+rm -rf $pj $ol $olhome $tmux_lives_project_cache $olhf
 cleanup
 
 # x asks first (n keeps, y kills); d detaches the tab and removes the landing session.
@@ -10610,6 +10669,97 @@ command tmux -L $sock send-keys -t "=$kx:" n
 t "app: x on a live claude row asks before killing" 1 "$kxask"
 for p in $kxpids; kill $p 2>/dev/null; end
 cleanup
+
+# x on the inactive row asks before hiding everything behind it; y hides them and says so.
+fresh_server
+set -l pj $tmux_lives_claude_projects_dir
+set -l ih /tmp/tcz-ih-$fish_pid
+set -l ihf (__tcz_claude_project_hidden)
+rm -rf $pj $ih; rm -f $tmux_lives_project_cache $ihf
+mkdir -p $pj/-i1 $pj/-i2 $ih/i1 $ih/i2
+__tcg_conv $pj/-i1/s.jsonl $ih/i1 '1 hour ago'
+__tcg_conv $pj/-i2/s.jsonl $ih/i2 '30 days ago'
+set -l iha (__tcz_landing_new)
+sleep 30 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =$iha" /dev/null >/dev/null 2>&1 &
+set -l ihpids (jobs -p)
+__tcg_client_on $iha >/dev/null
+__tcg_ready "=$iha:" '*d detach*'
+command tmux -L $sock send-keys -t "=$iha:" k
+__tcg_screen_has "=$iha:" '*▐ ▸ inactive (2)*' 20 >/dev/null
+command tmux -L $sock send-keys -t "=$iha:" x
+set -l ihask (__tcg_screen_has "=$iha:" '*hide all 2 inactive projects ?  (y/n)*' 30; and echo 1; or echo 0)
+command tmux -L $sock send-keys -t "=$iha:" y
+set -l ihgone 0
+for i in (seq 30)
+    command tmux -L $sock capture-pane -p -t "=$iha:" | string match -q -- '*inactive (*'; or begin; set ihgone 1; break; end
+    sleep 0.1
+end
+set -l ihnote (command tmux -L $sock capture-pane -p -t "=$iha:")[2]
+set -l ihrows (string match -v -- '#*' < $ihf | count)
+t "app v4: x on the inactive row asks, naming how many; y hides the recent and the old ones alike, the row goes and row 2 says so" "1 1 1 2" "$ihask $ihgone $(string match -q -- '  hid all 2 inactive projects*' "$ihnote"; and echo 1; or echo 0) $ihrows"
+for p in $ihpids; kill $p 2>/dev/null; end
+rm -rf $pj $ih $tmux_lives_project_cache $ihf
+cleanup
+
+# After a kill the pointer goes to a live neighbor: the row after when that is live, else the row before -- never
+# the gray row that slides into its place. The list is [0, three live claude sessions, ▸ inactive (1)]. The middle
+# one is killed first: the pointer goes to the row after it (a pointer that prefers the row before cannot pass).
+# Then the last one: the row after it is gray, so the pointer goes to the live row before it.
+function __tcg_kn_ptr --argument-names target not --description 'poll (≤ 2 s) until the pointer is on a live k[abc] row other than <not>; print its name'
+    for i in (seq 20)
+        set -l n (command tmux -L $sock capture-pane -p -t $target 2>/dev/null | string match -rg '▐ (k[abc])\b')
+        test -n "$n"; and test "$n" != "$not"; and echo $n; and return 0
+        sleep 0.1
+    end
+    return 1
+end
+fresh_server
+set -l pj $tmux_lives_claude_projects_dir
+set -l kn /tmp/tcz-kn-$fish_pid
+rm -rf $pj $kn; rm -f $tmux_lives_project_cache
+mkdir -p $pj/-kn $kn/proj
+__tcg_conv $pj/-kn/s.jsonl $kn/proj '1 hour ago'
+for s in ka kb kc
+    command tmux -L $sock new-session -d -s $s -c /tmp "$shimdir/claude --name $s"
+end
+set -l kna (__tcz_landing_new)
+sleep 30 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =$kna" /dev/null >/dev/null 2>&1 &
+set -l knpids (jobs -p)
+__tcg_client_on $kna >/dev/null
+__tcg_ready "=$kna:" '*d detach*'
+# k wraps to the inactive row, then climbs the claude rows from the last one.
+command tmux -L $sock send-keys -t "=$kna:" k
+__tcg_screen_has "=$kna:" '*▐ ▸ inactive (1)*' 20 >/dev/null
+command tmux -L $sock send-keys -t "=$kna:" k
+set -l knlast (__tcg_kn_ptr "=$kna:" '')
+command tmux -L $sock send-keys -t "=$kna:" k
+set -l knmid (__tcg_kn_ptr "=$kna:" "$knlast")
+set -l knfirst (string match -v -- "$knmid" (string match -v -- "$knlast" ka kb kc))
+command tmux -L $sock send-keys -t "=$kna:" x
+__tcg_screen_has "=$kna:" "*kill $knmid ?*" 30 >/dev/null
+command tmux -L $sock send-keys -t "=$kna:" y
+set -l knptr1 (__tcg_screen_has "=$kna:" "*▐ $knlast*" 40; and echo 1; or echo 0)
+set -l knnote1 (command tmux -L $sock capture-pane -p -t "=$kna:")[2]
+set -l kndead1 (command tmux -L $sock has-session -t "=$knmid" 2>/dev/null; and echo 0; or echo 1)
+t "app v4: killing a live claude row between two live ones -- the session is gone, the pointer is on the row after it, row 2 reads killed <name>" "1 1 1 1" "$(test -n "$knmid"; and echo 1; or echo 0) $kndead1 $knptr1 $(string match -q -- "  killed $knmid*" "$knnote1"; and echo 1; or echo 0)"
+command tmux -L $sock send-keys -t "=$kna:" x
+__tcg_screen_has "=$kna:" "*kill $knlast ?*" 30 >/dev/null
+command tmux -L $sock send-keys -t "=$kna:" y
+set -l knptr (__tcg_screen_has "=$kna:" "*▐ $knfirst*" 40; and echo 1; or echo 0)
+set -l knnote (command tmux -L $sock capture-pane -p -t "=$kna:")[2]
+set -l kndead (command tmux -L $sock has-session -t "=$knlast" 2>/dev/null; and echo 0; or echo 1)
+command tmux -L $sock send-keys -t "=$kna:" j
+set -l knback 0
+for i in (seq 30)
+    set -l r2 (command tmux -L $sock capture-pane -p -t "=$kna:")[2]
+    string match -q -- ' LANDING *' "$r2"; and begin; set knback 1; break; end
+    sleep 0.1
+end
+t "app v4: killing the last live claude row -- the session is gone, the pointer is on the live row before it (not on the inactive row), row 2 reads killed <name>, and the next key brings the legend back" "1 1 1 1 1" "$(test -n "$knlast"; and echo 1; or echo 0) $kndead $knptr $(string match -q -- "  killed $knlast*" "$knnote"; and echo 1; or echo 0) $knback"
+for p in $knpids; kill $p 2>/dev/null; end
+rm -rf $pj $kn $tmux_lives_project_cache
+cleanup
+functions -e __tcg_kn_ptr
 
 # --- switch mode: the landing app as the switcher, run in a pane for a real client ---
 # - client C sits on session a; the app runs in its own session sw, so capture-pane and send-keys reach it
@@ -11899,12 +12049,13 @@ t "isolation: real cache dir existence unchanged by this suite" "$__tcg_real_rc_
 # - a row (in the file or a stray <cache>.XXXXXX temp) whose transcript dir is under this run's seam root,
 #   or whose folder is one of this run's /tmp fixtures, or
 # - a cache that had rows and now has none: discovery over an empty seam root writes an empty file.
+# The hidden-projects file beside the cache is checked for the same rows; its folder is a row's first field.
 rm -rf "$tmux_lives_claude_projects_dir" "$tmux_lives_project_cache"
 set -e tmux_lives_claude_projects_dir
 set -e tmux_lives_project_cache
-function __tcg_proj_leaks --argument-names cache root fre --description 'print each row of <cache>, or of a temp beside it, that this run wrote (transcript dir under <root>, the seam, or a folder matching <fre>, this suite'"'"'s own fixtures), then "checked"'
-    if test -z "$root"; or test -z "$fre"; or test -z "$fish_pid"
-        echo "refusing: no seam root, fixture pattern or pid to match on"; return
+function __tcg_proj_leaks --argument-names cache root fre --description 'print each row of <cache>, or of a temp beside it, that this run wrote (transcript dir under <root>, the seam, or a folder -- a row'"'"'s first or last field -- matching <fre>, this suite'"'"'s own fixtures), then "checked"'
+    if test -z "$cache"; or test -z "$root"; or test -z "$fre"; or test -z "$fish_pid"
+        echo "refusing: no file, seam root, fixture pattern or pid to match on"; return
     end
     for f in $cache $cache.*
         test -f $f; or continue
@@ -11913,7 +12064,7 @@ function __tcg_proj_leaks --argument-names cache root fre --description 'print e
         test -r $f; or begin; test -e $f; and echo "$f: unreadable"; continue; end
         cat $f 2>/dev/null | while read -l line
             set -l r (string split \t -- $line)
-            string match -q -- "$root/*" "$r[1]"; or string match -rq -- $fre "$r[-1]"; or continue
+            string match -q -- "$root/*" "$r[1]"; or string match -rq -- $fre "$r[1]"; or string match -rq -- $fre "$r[-1]"; or continue
             echo "$f: $line"
         end
     end
@@ -11936,6 +12087,17 @@ end
 t "isolation: the real project cache was not emptied or removed by this suite" no "$__tcg_emptied"
 set -l __tcg_leaks (__tcg_proj_leaks "$__tcg_real_proj_cache" "$__tcg_proj_root" $__tcg_proj_fre)
 t "isolation: the real project cache and its temps hold no row from this suite" checked "$__tcg_leaks"
+# The seams are unset, so this is the real hidden-projects file. Positive control: a scratch copy of it with a
+# fixture folder planted, beside a real one.
+set -l __tcg_real_hidden (__tcz_claude_project_hidden)
+set -l hk /tmp/tcg-hiddenprobe-$fish_pid.tsv
+cat "$__tcg_real_hidden" 2>/dev/null > $hk
+printf '/home/u/real\t1\n/tmp/tcz-hk-%s/p\t2\n' $fish_pid >> $hk
+set -l hkout (__tcg_proj_leaks $hk $__tcg_proj_root $__tcg_proj_fre)
+t "isolation: the leak check finds a fixture folder planted in a copy of the real hidden-projects file and passes a real one" "2 1 checked" "$(count $hkout) $(string match -q -- "*/tmp/tcz-hk-$fish_pid/p*" $hkout[1]; and echo 1; or echo 0) $hkout[-1]"
+rm -f $hk
+set -l __tcg_hleaks (__tcg_proj_leaks "$__tcg_real_hidden" "$__tcg_proj_root" $__tcg_proj_fre)
+t "isolation: the real hidden-projects file and its temps hold no row from this suite" checked "$__tcg_hleaks"
 functions -e __tcg_proj_leaks
 
 if test $FAIL -eq 0
