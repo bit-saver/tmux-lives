@@ -10529,7 +10529,7 @@ set -l lav (__tcz_landing_new)
 sleep 30 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =$lav" /dev/null >/dev/null 2>&1 &
 set -l lavpids (jobs -p)
 __tcg_client_on $lav >/dev/null
-__tcg_ready "=$lav:" '*▐*'
+__tcg_ready "=$lav:" "*$__tcz_landing_frame_glyphs[5]*"
 # A no-op move restarts the app's 3 s read, so no refresh can land between the
 # kill and the Enter (sent in one tmux call).
 command tmux -L $sock send-keys -t "=$lav:" k
@@ -10538,7 +10538,7 @@ command tmux -L $sock kill-session -t =0 \; send-keys -t "=$lav:" Enter
 sleep 1
 set -l lavon (command tmux -L $sock list-clients -F '#{session_name}' 2>/dev/null)
 command tmux -L $sock new-session -d -s zz -c /tmp
-set -l lavdraw (__tcg_screen_has "=$lav:" '*▐ zz*' 50; and echo 1; or echo 0)
+set -l lavdraw (__tcg_screen_has "=$lav:" "*$__tcz_landing_frame_glyphs[5] zz*" 50; and echo 1; or echo 0)
 t "app: Enter on a vanished session keeps the tab on its landing; from the empty list the pointer comes back" "$lav 1" "$lavon $lavdraw"
 for p in $lavpids; kill $p 2>/dev/null; end
 cleanup
@@ -10569,7 +10569,7 @@ cleanup
 function __tcg_wait_empty --argument-names target --description 'poll (≤ 8 s) until <target> draws the chooser with no pointer: nothing is listed'
     for i in (seq 80)
         set -l scr (command tmux -L $sock capture-pane -p -t $target 2>/dev/null)
-        string match -q '*d detach*' -- $scr; and not string match -q '*▐*' -- $scr; and return 0
+        string match -q '*d detach*' -- $scr; and not string match -q "*$__tcz_landing_frame_glyphs[5]*" -- $scr; and return 0
         sleep 0.1
     end
     return 1
@@ -10581,13 +10581,13 @@ set -l la5 (__tcz_landing_new)
 sleep 30 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =$la5" /dev/null >/dev/null 2>&1 &
 set -l la5pids (jobs -p)
 __tcg_client_on $la5 >/dev/null
-__tcg_ready "=$la5:" '*▐*'
+__tcg_ready "=$la5:" "*$__tcz_landing_frame_glyphs[5]*"
 command tmux -L $sock kill-session -t =0
 set -l la5empty (__tcg_wait_empty "=$la5:"; and echo 1; or echo 0)
 command tmux -L $sock send-keys -t "=$la5:" NPage
 sleep 0.5
 command tmux -L $sock new-session -d -s zz -c /tmp
-set -l la5draw (__tcg_screen_has "=$la5:" '*▐ zz*' 80; and echo 1; or echo 0)
+set -l la5draw (__tcg_screen_has "=$la5:" "*$__tcz_landing_frame_glyphs[5] zz*" 80; and echo 1; or echo 0)
 t "app (non-regression): PgDn on an empty chooser keeps the pointer on 0: a session that appears is drawn selected" "1 1" "$la5empty $la5draw"
 for p in $la5pids; kill $p 2>/dev/null; end
 cleanup
@@ -10599,7 +10599,7 @@ set -l la6 (__tcz_landing_new)
 sleep 30 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =$la6" /dev/null >/dev/null 2>&1 &
 set -l la6pids (jobs -p)
 __tcg_client_on $la6 >/dev/null
-__tcg_ready "=$la6:" '*▐*'
+__tcg_ready "=$la6:" "*$__tcz_landing_frame_glyphs[5]*"
 command tmux -L $sock kill-session -t =0
 set -l la6empty (__tcg_wait_empty "=$la6:"; and echo 1; or echo 0)
 command tmux -L $sock send-keys -t "=$la6:" n
@@ -10654,37 +10654,37 @@ __tcg_ready "=$ola:" '*d detach*'
 set -l ol0 (__tcg_display 0)
 set -l olfold (__tcg_screen_has "=$ola:" '*▸ inactive (3)*' 1; and echo 1; or echo 0)
 set -l olnone (__tcg_screen_has "=$ola:" '*pv · *' 1; or __tcg_screen_has "=$ola:" '*older (1)*' 1; and echo 0; or echo 1)
-set -l olfirst (__tcg_screen_has "=$ola:" "*▐ $ol0*" 1; and echo 1; or echo 0)
+set -l olfirst (__tcg_screen_has "=$ola:" "*$__tcz_landing_frame_glyphs[5] $ol0*" 1; and echo 1; or echo 0)
 t "app v4: idle projects fold behind ▸ inactive (3); no project row and no older row show; the pointer starts on the first row" "1 1 1" "$olfold $olnone $olfirst"
 # PgUp on the first row stays there; Up wraps to the last row, Down from it back to the first.
 command tmux -L $sock send-keys -t "=$ola:" PPage
 sleep 0.5
-set -l olpg (__tcg_screen_has "=$ola:" "*▐ $ol0*" 1; and echo 1; or echo 0)
+set -l olpg (__tcg_screen_has "=$ola:" "*$__tcz_landing_frame_glyphs[5] $ol0*" 1; and echo 1; or echo 0)
 command tmux -L $sock send-keys -t "=$ola:" k
-set -l olup (__tcg_screen_has "=$ola:" '*▐ ▸ inactive (3)*' 20; and echo 1; or echo 0)
+set -l olup (__tcg_screen_has "=$ola:" "*$__tcz_landing_frame_glyphs[5] ▸ inactive (3)*" 20; and echo 1; or echo 0)
 command tmux -L $sock send-keys -t "=$ola:" j
-set -l oldown (__tcg_screen_has "=$ola:" "*▐ $ol0*" 20; and echo 1; or echo 0)
+set -l oldown (__tcg_screen_has "=$ola:" "*$__tcz_landing_frame_glyphs[5] $ol0*" 20; and echo 1; or echo 0)
 t "app v4: a page key does not wrap; Up on the first row goes to the last, Down on the last to the first" "1 1 1" "$olpg $olup $oldown"
 command tmux -L $sock send-keys -t "=$ola:" k
-__tcg_screen_has "=$ola:" '*▐ ▸ inactive (3)*' 20 >/dev/null
+__tcg_screen_has "=$ola:" "*$__tcz_landing_frame_glyphs[5] ▸ inactive (3)*" 20 >/dev/null
 command tmux -L $sock new-session -d -s zz -c /tmp "$shimdir/claude --name zz"
 set -l olzz (__tcg_screen_has "=$ola:" '*│ zz*' 50; and echo 1; or echo 0)
-set -l olkept (__tcg_screen_has "=$ola:" '*▐ ▸ inactive (3)*' 1; and echo 1; or echo 0)
+set -l olkept (__tcg_screen_has "=$ola:" "*$__tcz_landing_frame_glyphs[5] ▸ inactive (3)*" 1; and echo 1; or echo 0)
 t "app v4: after a refresh adds a row above it, the pointer stays on the inactive row" "1 1" "$olzz $olkept"
 # Enter opens it: pv and fresh in their boxes, the 30-day-old ph behind ▸ older (1), the pointer on the first project.
 command tmux -L $sock send-keys -t "=$ola:" Enter
-set -l olopen (__tcg_screen_has "=$ola:" '*▐ pv · *' 30; and echo 1; or echo 0)
+set -l olopen (__tcg_screen_has "=$ola:" "*$__tcz_landing_frame_glyphs[5] pv · *" 30; and echo 1; or echo 0)
 set -l olrest (__tcg_screen_has "=$ola:" "*tcz-ol-fresh-$fish_pid*" 1; and __tcg_screen_has "=$ola:" '*▸ older (1)*' 1; and echo 1; or echo 0)
 set -l olgone1 (__tcg_screen_has "=$ola:" '*inactive (*' 1; and echo 0; or echo 1)
 set -l olhid (__tcg_screen_has "=$ola:" '*ph · *' 1; and echo 0; or echo 1)
 t "app v4: Enter on the inactive row shows the recent projects in their boxes with the pointer on the first, the older row beneath, the inactive row gone, the old project still hidden" "1 1 1 1" "$olopen $olrest $olgone1 $olhid"
 for i in (seq 8)
-    __tcg_screen_has "=$ola:" '*▐ ▸ older (1)*' 5; and break
+    __tcg_screen_has "=$ola:" "*$__tcz_landing_frame_glyphs[5] ▸ older (1)*" 5; and break
     command tmux -L $sock send-keys -t "=$ola:" j
 end
 command tmux -L $sock new-session -d -s zy -c /tmp "$shimdir/claude --name zy"
 set -l olzy (__tcg_screen_has "=$ola:" '*│ zy*' 50; and echo 1; or echo 0)
-set -l olkeep (__tcg_screen_has "=$ola:" '*▐ ▸ older (1)*' 1; and echo 1; or echo 0)
+set -l olkeep (__tcg_screen_has "=$ola:" "*$__tcz_landing_frame_glyphs[5] ▸ older (1)*" 1; and echo 1; or echo 0)
 t "app: after a refresh adds a row above it, the pointer stays on the older row beside a live session named older (it follows target and category)" "1 1" "$olzy $olkeep"
 # The legend says x hides here; x on the older row asks first, n keeps it.
 set -l olleg (__tcg_screen_has "=$ola:" '*x hide*' 10; and echo 1; or echo 0)
@@ -10696,12 +10696,12 @@ set -l olstay 0
 for i in (seq 30)
     set -l scr (command tmux -L $sock capture-pane -p -t "=$ola:")
     string match -q -- ' LANDING *' "$scr[2]"; or begin; sleep 0.1; continue; end
-    string match -q -- '*▐ ▸ older (1)*' $scr; and set olstay 1
+    string match -q -- "*$__tcz_landing_frame_glyphs[5] ▸ older (1)*" $scr; and set olstay 1
     break
 end
 t "app v4: on a gray row the legend reads x hide; x on the older row asks, naming how many; n keeps it" "1 1 1" "$olleg $olask $olstay"
 command tmux -L $sock send-keys -t "=$ola:" Enter
-set -l olshow (__tcg_screen_has "=$ola:" '*▐ ph · *' 30; and echo 1; or echo 0)
+set -l olshow (__tcg_screen_has "=$ola:" "*$__tcz_landing_frame_glyphs[5] ph · *" 30; and echo 1; or echo 0)
 set -l olgone (__tcg_screen_has "=$ola:" '*older (1)*' 1; and echo 0; or echo 1)
 set -l olon (command tmux -L $sock list-clients -F '#{session_name}' 2>/dev/null)
 t "app: Enter on the older row reveals it, pointer on it (the first row the reveal added, between two visible projects), the row gone, the tab still on its landing" "1 1 $ola" "$olshow $olgone $olon"
@@ -10787,11 +10787,11 @@ set -l la4pids (jobs -p)
 __tcg_client_on $la4 >/dev/null
 __tcg_ready "=$la4:" '*d detach*'
 set -l la40 (__tcg_display 0)
-set -l la4start (__tcg_screen_has "=$la4:" "*▐ $la40*" 1; and echo 1; or echo 0)
+set -l la4start (__tcg_screen_has "=$la4:" "*$__tcz_landing_frame_glyphs[5] $la40*" 1; and echo 1; or echo 0)
 command tmux -L $sock send-keys -t "=$la4:" k
-set -l la4fold (__tcg_screen_has "=$la4:" '*▐ ▸ inactive (1)*' 20; and echo 1; or echo 0)
+set -l la4fold (__tcg_screen_has "=$la4:" "*$__tcz_landing_frame_glyphs[5] ▸ inactive (1)*" 20; and echo 1; or echo 0)
 command tmux -L $sock send-keys -t "=$la4:" Enter
-set -l la4sel (__tcg_screen_has "=$la4:" "*▐ tcz-lp-proj-$fish_pid*" 30; and echo 1; or echo 0)
+set -l la4sel (__tcg_screen_has "=$la4:" "*$__tcz_landing_frame_glyphs[5] tcz-lp-proj-$fish_pid*" 30; and echo 1; or echo 0)
 t "app v4: the pointer starts on the first row (general); Up wraps to the inactive row; Enter opens it with the pointer on the project" "1 1 1" "$la4start $la4fold $la4sel"
 command tmux -L $sock send-keys -t "=$la4:" Enter
 set -l la4on ''
@@ -10822,7 +10822,7 @@ set -l kxpids (jobs -p)
 __tcg_client_on $kx >/dev/null
 __tcg_ready "=$kx:" '*d detach*'
 for i in (seq 6)
-    __tcg_screen_has "=$kx:" '*▐ kc*' 5; and break
+    __tcg_screen_has "=$kx:" "*$__tcz_landing_frame_glyphs[5] kc*" 5; and break
     command tmux -L $sock send-keys -t "=$kx:" j
 end
 command tmux -L $sock send-keys -t "=$kx:" x
@@ -10847,7 +10847,7 @@ set -l ihpids (jobs -p)
 __tcg_client_on $iha >/dev/null
 __tcg_ready "=$iha:" '*d detach*'
 command tmux -L $sock send-keys -t "=$iha:" k
-__tcg_screen_has "=$iha:" '*▐ ▸ inactive (2)*' 20 >/dev/null
+__tcg_screen_has "=$iha:" "*$__tcz_landing_frame_glyphs[5] ▸ inactive (2)*" 20 >/dev/null
 command tmux -L $sock send-keys -t "=$iha:" x
 set -l ihask (__tcg_screen_has "=$iha:" '*hide all 2 inactive projects ?  (y/n)*' 30; and echo 1; or echo 0)
 command tmux -L $sock send-keys -t "=$iha:" y
@@ -10879,11 +10879,11 @@ set -l oypids (jobs -p)
 __tcg_client_on $oya >/dev/null
 __tcg_ready "=$oya:" '*d detach*'
 command tmux -L $sock send-keys -t "=$oya:" k
-__tcg_screen_has "=$oya:" '*▐ ▸ inactive (2)*' 20 >/dev/null
+__tcg_screen_has "=$oya:" "*$__tcz_landing_frame_glyphs[5] ▸ inactive (2)*" 20 >/dev/null
 command tmux -L $sock send-keys -t "=$oya:" Enter
-__tcg_screen_has "=$oya:" '*▐ recent · *' 30 >/dev/null
+__tcg_screen_has "=$oya:" "*$__tcz_landing_frame_glyphs[5] recent · *" 30 >/dev/null
 command tmux -L $sock send-keys -t "=$oya:" j
-__tcg_screen_has "=$oya:" '*▐ ▸ older (1)*' 20 >/dev/null
+__tcg_screen_has "=$oya:" "*$__tcz_landing_frame_glyphs[5] ▸ older (1)*" 20 >/dev/null
 command tmux -L $sock send-keys -t "=$oya:" x
 __tcg_screen_has "=$oya:" '*hide * ?  (y/n)*' 30 >/dev/null
 command tmux -L $sock send-keys -t "=$oya:" y
@@ -10918,9 +10918,9 @@ set -l xpids (jobs -p)
 __tcg_client_on $xa >/dev/null
 __tcg_ready "=$xa:" '*d detach*'
 command tmux -L $sock send-keys -t "=$xa:" k
-__tcg_screen_has "=$xa:" '*▐ ▸ inactive (2)*' 20 >/dev/null
+__tcg_screen_has "=$xa:" "*$__tcz_landing_frame_glyphs[5] ▸ inactive (2)*" 20 >/dev/null
 command tmux -L $sock send-keys -t "=$xa:" Enter
-set -l xon (__tcg_screen_has "=$xa:" '*▐ x1 · *' 30; and echo 1; or echo 0)
+set -l xon (__tcg_screen_has "=$xa:" "*$__tcz_landing_frame_glyphs[5] x1 · *" 30; and echo 1; or echo 0)
 command tmux -L $sock send-keys -t "=$xa:" x
 sleep 0.2
 command tmux -L $sock send-keys -t "=$xa:" x
@@ -10955,7 +10955,7 @@ cleanup
 # Then the last one: the row after it is gray, so the pointer goes to the live row before it.
 function __tcg_kn_ptr --argument-names target not --description 'poll (≤ 2 s) until the pointer is on a live k[abc] row other than <not>; print its name'
     for i in (seq 20)
-        set -l n (command tmux -L $sock capture-pane -p -t $target 2>/dev/null | string match -rg '▐ (k[abc])\b')
+        set -l n (command tmux -L $sock capture-pane -p -t $target 2>/dev/null | string match -rg "$__tcz_landing_frame_glyphs[5]"' (k[abc])\b')
         test -n "$n"; and test "$n" != "$not"; and echo $n; and return 0
         sleep 0.1
     end
@@ -10977,7 +10977,7 @@ __tcg_client_on $kna >/dev/null
 __tcg_ready "=$kna:" '*d detach*'
 # k wraps to the inactive row, then climbs the claude rows from the last one.
 command tmux -L $sock send-keys -t "=$kna:" k
-__tcg_screen_has "=$kna:" '*▐ ▸ inactive (1)*' 20 >/dev/null
+__tcg_screen_has "=$kna:" "*$__tcz_landing_frame_glyphs[5] ▸ inactive (1)*" 20 >/dev/null
 command tmux -L $sock send-keys -t "=$kna:" k
 set -l knlast (__tcg_kn_ptr "=$kna:" '')
 command tmux -L $sock send-keys -t "=$kna:" k
@@ -10986,7 +10986,7 @@ set -l knfirst (string match -v -- "$knmid" (string match -v -- "$knlast" ka kb 
 command tmux -L $sock send-keys -t "=$kna:" x
 __tcg_screen_has "=$kna:" "*kill $knmid ?*" 30 >/dev/null
 command tmux -L $sock send-keys -t "=$kna:" y
-set -l knptr1 (__tcg_screen_has "=$kna:" "*▐ $knlast*" 40; and echo 1; or echo 0)
+set -l knptr1 (__tcg_screen_has "=$kna:" "*$__tcz_landing_frame_glyphs[5] $knlast*" 40; and echo 1; or echo 0)
 set -l knnote1 (command tmux -L $sock capture-pane -p -t "=$kna:")[2]
 set -l kndead1 (command tmux -L $sock has-session -t "=$knmid" 2>/dev/null; and echo 0; or echo 1)
 t "app v4: killing a live claude row between two live ones -- the session is gone, the pointer is on the row after it, row 2 reads killed <name>" "1 1 1 1" "$(test -n "$knmid"; and echo 1; or echo 0) $kndead1 $knptr1 $(string match -q -- "  killed $knmid*" "$knnote1"; and echo 1; or echo 0)"
@@ -10994,7 +10994,7 @@ sleep 1.1                             # an x within a second of the last is not 
 command tmux -L $sock send-keys -t "=$kna:" x
 __tcg_screen_has "=$kna:" "*kill $knlast ?*" 30 >/dev/null
 command tmux -L $sock send-keys -t "=$kna:" y
-set -l knptr (__tcg_screen_has "=$kna:" "*▐ $knfirst*" 40; and echo 1; or echo 0)
+set -l knptr (__tcg_screen_has "=$kna:" "*$__tcz_landing_frame_glyphs[5] $knfirst*" 40; and echo 1; or echo 0)
 set -l knnote (command tmux -L $sock capture-pane -p -t "=$kna:")[2]
 set -l kndead (command tmux -L $sock has-session -t "=$knlast" 2>/dev/null; and echo 0; or echo 1)
 # The notice outlives the 3 s refresh: only a key that is taken clears it.
@@ -11017,8 +11017,8 @@ functions -e __tcg_kn_ptr
 # v4.1: when claude exits in the session under the pointer, its row turns parked and moves below the other claude
 # row; the pointer stays on that session (a pointer that keeps its place lands on the other one).
 # The list is [0, two claude sessions]: pfa in project one, pfb in project two, each claude started from a shell.
-function __tcg_pf_rows --argument-names target --description 'the two projects'"'"' rows on <target>'"'"'s screen, top down, each as its rail or pointer and its project: "│ two ▐ one"'
-    command tmux -L $sock capture-pane -p -t $target 2>/dev/null | string match -rg '^(▐|│) (one|two)\b' | string join ' '
+function __tcg_pf_rows --argument-names target --description 'the two projects'"'"' rows on <target>'"'"'s screen, top down, each as its first cell (the rail or the pointer) and its project'
+    command tmux -L $sock capture-pane -p -t $target 2>/dev/null | string match -rg '^('"$__tcz_landing_frame_glyphs[5]"'|│) (one|two)\b' | string join ' '
 end
 fresh_server
 set -l pj $tmux_lives_claude_projects_dir
@@ -11042,7 +11042,7 @@ __tcg_screen_has "=$pfl:" '*two · pfb*' 50 >/dev/null
 command tmux -L $sock send-keys -t "=$pfl:" j
 set -l pfat                           # the first claude row: its project, its session
 for i in (seq 20)
-    set pfat (command tmux -L $sock capture-pane -p -t "=$pfl:" 2>/dev/null | string match -rg '^▐ (one|two) · (pf[ab])\b')
+    set pfat (command tmux -L $sock capture-pane -p -t "=$pfl:" 2>/dev/null | string match -rg '^'"$__tcz_landing_frame_glyphs[5]"' (one|two) · (pf[ab])\b')
     test (count $pfat) -eq 2; and break
     sleep 0.1
 end
@@ -11056,11 +11056,11 @@ end
 set -l pfrows
 for i in (seq 80)
     set pfrows (__tcg_pf_rows "=$pfl:")
-    test "$pfrows" = "│ $pfother ▐ $pfat[1]"; and break
+    test "$pfrows" = "│ $pfother $__tcz_landing_frame_glyphs[5] $pfat[1]"; and break
     sleep 0.1
 end
-t "app v4.1: claude exits under the pointer -- the pointer stays on that session's row, not the other's" "1 $pfat[1]" "$(test (count $pfat) -eq 2; and echo 1; or echo 0) $(string match -rg '▐ (\w+)' -- "$pfrows")"
-t "app v4.1: ... and that row, now parked, sits below the other claude row" "$pfother $pfat[1]" "$(string replace -ra '[▐│] ' '' -- "$pfrows")"
+t "app v4.1: claude exits under the pointer -- the pointer stays on that session's row, not the other's" "1 $pfat[1]" "$(test (count $pfat) -eq 2; and echo 1; or echo 0) $(string match -rg "$__tcz_landing_frame_glyphs[5]"' (\w+)' -- "$pfrows")"
+t "app v4.1: ... and that row, now parked, sits below the other claude row" "$pfother $pfat[1]" "$(string replace -ra "[$__tcz_landing_frame_glyphs[5]│] " '' -- "$pfrows")"
 for p in $pfpids; kill $p 2>/dev/null; end
 rm -rf $pj $pfd $tmux_lives_project_cache
 cleanup
@@ -11092,7 +11092,7 @@ set -l rkpids (jobs -p)
 __tcg_client_on $rk >/dev/null
 __tcg_ready "=$rk:" '*d detach*'
 for i in (seq 6)
-    __tcg_screen_has "=$rk:" '*▐ rk*' 5; and break
+    __tcg_screen_has "=$rk:" "*$__tcz_landing_frame_glyphs[5] rk*" 5; and break
     command tmux -L $sock send-keys -t "=$rk:" j
 end
 command tmux -L $sock send-keys -t "=$rk:" x
@@ -11100,7 +11100,7 @@ set -l rkask (__tcg_screen_has "=$rk:" '*kill ren1 ?*' 30; and echo 1; or echo 0
 command tmux -L $sock rename-session -t =ren1 ren2
 command tmux -L $sock send-keys -t "=$rk:" y
 set -l rknote (__tcg_rk_note "=$rk:")
-set -l rkptr (__tcg_screen_has "=$rk:" '*▐ rk*' 20; and echo 1; or echo 0)
+set -l rkptr (__tcg_screen_has "=$rk:" "*$__tcz_landing_frame_glyphs[5] rk*" 20; and echo 1; or echo 0)
 set -l rkalive (command tmux -L $sock has-session -t =ren2 2>/dev/null; and echo 1; or echo 0)
 t "app v4: x then y on a session renamed while the prompt waited (landing wiring) -- row 2 reads could not kill <name>, the pointer stays on its row, the session lives on under its new name" "1|  could not kill ren1|1 1" "$rkask|$rknote|$rkptr $rkalive"
 command tmux -L $sock set-hook -gu pane-died
@@ -11160,7 +11160,7 @@ set -l swc $__tcg_swc
 __tcg_swstart $lcat
 set -l swdrawn (__tcg_screen_has "=sw:" '*SWITCHING*' 80; and echo 1; or echo 0)
 set -l swscr (command tmux -L $sock capture-pane -p -t "=sw:")
-set -l swcur (string match -q -- '*▐ a *[current]*' $swscr; and echo 1; or echo 0)
+set -l swcur (string match -q -- "*$__tcz_landing_frame_glyphs[5] a *[current]*" $swscr; and echo 1; or echo 0)
 set -l swesc (string match -q -- '*esc close*' $swscr; and echo 1; or echo 0)
 t "switch: the SWITCHING badge and esc close; the current session (the second general row) marked [current] with the pointer on it" "1 1 1" "$swdrawn $swesc $swcur"
 # No settle window: a move and an Enter sent together right after the first paint both act (the landing app would drain the Enter).
@@ -11175,9 +11175,9 @@ __tcg_swroom a
 set -l swpids (jobs -p)
 set -l swc $__tcg_swc
 __tcg_swstart $lcat
-__tcg_screen_has "=sw:" '*▐ a *[current]*' 80 >/dev/null
+__tcg_screen_has "=sw:" "*$__tcz_landing_frame_glyphs[5] a *[current]*" 80 >/dev/null
 command tmux -L $sock send-keys -t "=sw:" j
-set -l swemoved (__tcg_screen_has "=sw:" '*▐ sw*' 30; and echo 1; or echo 0)
+set -l swemoved (__tcg_screen_has "=sw:" "*$__tcz_landing_frame_glyphs[5] sw*" 30; and echo 1; or echo 0)
 command tmux -L $sock send-keys -t "=sw:" Escape
 set -l swegone (__tcg_swgone)
 t "switch: Esc closes it, the client unmoved (after a move, so an Esc that acted like Enter would show)" "1 a 1" "$swemoved $(__tcg_swat $swc a) $swegone"
@@ -11190,7 +11190,7 @@ __tcg_wiring $lcat
 set -l swpids (jobs -p)
 set -l swc $__tcg_swc
 __tcg_swstart $lcat
-__tcg_screen_has "=sw:" '*▐ a *[current]*' 80 >/dev/null
+__tcg_screen_has "=sw:" "*$__tcz_landing_frame_glyphs[5] a *[current]*" 80 >/dev/null
 command tmux -L $sock send-keys -t "=sw:" x
 __tcg_screen_has "=sw:" '*kill a ?*' 30 >/dev/null
 command tmux -L $sock send-keys -t "=sw:" y
@@ -11210,7 +11210,7 @@ set -l swpids (jobs -p)
 set -l swc $__tcg_swc
 set -l swfhook (command tmux -L $sock show-hooks -gw | string match -r '^pane-died.*')
 __tcg_swstart $lcat
-__tcg_screen_has "=sw:" '*▐ a *[current]*' 80 >/dev/null
+__tcg_screen_has "=sw:" "*$__tcz_landing_frame_glyphs[5] a *[current]*" 80 >/dev/null
 command tmux -L $sock send-keys -t "=sw:" x
 __tcg_screen_has "=sw:" '*kill a ?*' 30 >/dev/null
 command tmux -L $sock send-keys -t "=sw:" y
@@ -11239,7 +11239,7 @@ __tcg_swroom a
 set -l swpids (jobs -p)
 set -l swc $__tcg_swc
 __tcg_swstart $lcat --take
-__tcg_screen_has "=sw:" '*▐ a *[current]*' 80 >/dev/null
+__tcg_screen_has "=sw:" "*$__tcz_landing_frame_glyphs[5] a *[current]*" 80 >/dev/null
 command tmux -L $sock send-keys -t "=sw:" k Enter
 set -l swton (__tcg_swat $swc b)
 t "switch: --take moves the client to b and detaches the client that was on b" "b gone" "$swton $(__tcg_swat $__tcg_swd '')"
@@ -11257,7 +11257,7 @@ __tcg_swstart $lcat
 __tcg_screen_has "=sw:" '*SWITCHING*' 80 >/dev/null
 set -l swoscr (command tmux -L $sock capture-pane -p -t "=sw:")
 set -l swoold (string match -q -- '*▸ older (1)*' $swoscr; and echo 1; or echo 0)
-set -l swoat (string match -q -- '*▐ older *[current]*' $swoscr; and echo 1; or echo 0)
+set -l swoat (string match -q -- "*$__tcz_landing_frame_glyphs[5] older *[current]*" $swoscr; and echo 1; or echo 0)
 t "switch: a session named older is current -- the older row is listed, and the pointer opens on the session, not on that row" "1 1" "$swoold $swoat"
 for p in $swpids; kill $p 2>/dev/null; end
 rm -rf $pj $swo $tmux_lives_project_cache
@@ -11360,9 +11360,9 @@ __tcg_client_on _landing-7 >/dev/null
 __tcg_ready "=_landing-7:" '*d detach*'
 # The project is folded: k wraps from the first row to the inactive row, and Enter opens it with the pointer on the project.
 command tmux -L $sock send-keys -t "=_landing-7:" k
-__tcg_screen_has "=_landing-7:" '*▐ ▸ inactive (1)*' 20 >/dev/null
+__tcg_screen_has "=_landing-7:" "*$__tcz_landing_frame_glyphs[5] ▸ inactive (1)*" 20 >/dev/null
 command tmux -L $sock send-keys -t "=_landing-7:" Enter
-__tcg_screen_has "=_landing-7:" "*▐ tcz-fm-proj-$fish_pid*" 30 >/dev/null
+__tcg_screen_has "=_landing-7:" "*$__tcz_landing_frame_glyphs[5] tcz-fm-proj-$fish_pid*" 30 >/dev/null
 command tmux -L $sock send-keys -t "=_landing-7:" Enter
 sleep 1
 set -l fmon1 (command tmux -L $sock list-clients -F '#{session_name}' 2>/dev/null)
@@ -11417,7 +11417,7 @@ set -l rspids (jobs -p)
 __tcg_client_on $rsl >/dev/null
 __tcg_ready "=$rsl:" '*d detach*'
 for i in (seq 6)
-    __tcg_screen_has "=$rsl:" '*▐ rl*' 5; and break
+    __tcg_screen_has "=$rsl:" "*$__tcz_landing_frame_glyphs[5] rl*" 5; and break
     command tmux -L $sock send-keys -t "=$rsl:" j
 end
 set -l rsn1 (command tmux -L $sock list-sessions | count)
@@ -11428,9 +11428,9 @@ set -l rson1 (command tmux -L $sock list-clients -F '#{session_name}' 2>/dev/nul
 t "app: r on a live row does nothing" "$rsl $rsn1" "$rson1 $rsn2"
 # k wraps from rl to the inactive row, and Enter opens it with the pointer on the project.
 command tmux -L $sock send-keys -t "=$rsl:" k
-__tcg_screen_has "=$rsl:" '*▐ ▸ inactive (1)*' 20 >/dev/null
+__tcg_screen_has "=$rsl:" "*$__tcz_landing_frame_glyphs[5] ▸ inactive (1)*" 20 >/dev/null
 command tmux -L $sock send-keys -t "=$rsl:" Enter
-__tcg_screen_has "=$rsl:" "*▐ tcz-rs-proj-$fish_pid*" 30 >/dev/null
+__tcg_screen_has "=$rsl:" "*$__tcz_landing_frame_glyphs[5] tcz-rs-proj-$fish_pid*" 30 >/dev/null
 command tmux -L $sock send-keys -t "=$rsl:" r
 set -l rson ''
 for i in (seq 30)
@@ -11458,7 +11458,7 @@ __tcg_client_on $xl >/dev/null
 set -l xB (__tcg_client_on vx)
 __tcg_ready "=$xl:" '*d detach*'
 for i in (seq 6)
-    __tcg_screen_has "=$xl:" '*▐ vx*' 5; and break
+    __tcg_screen_has "=$xl:" "*$__tcz_landing_frame_glyphs[5] vx*" 5; and break
     command tmux -L $sock send-keys -t "=$xl:" j
 end
 command tmux -L $sock send-keys -t "=$xl:" x
@@ -11539,16 +11539,16 @@ set -l hk (__tcz_landing_new)
 sleep 30 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =$hk" /dev/null >/dev/null 2>&1 &
 set -l hkpids (jobs -p)
 __tcg_client_on $hk >/dev/null
-__tcg_ready "=$hk:" '*▐ s1*'
+__tcg_ready "=$hk:" "*$__tcz_landing_frame_glyphs[5] s1*"
 command tmux -L $sock send-keys -t "=$hk:" j j j j
-set -l hk1 (__tcg_screen_has "=$hk:" '*▐ s2*' 20; and echo 1; or echo 0)
+set -l hk1 (__tcg_screen_has "=$hk:" "*$__tcz_landing_frame_glyphs[5] s2*" 20; and echo 1; or echo 0)
 sleep 0.5
-set -l hk1b (__tcg_screen_has "=$hk:" '*▐ s2*' 1; and echo 1; or echo 0)
+set -l hk1b (__tcg_screen_has "=$hk:" "*$__tcz_landing_frame_glyphs[5] s2*" 1; and echo 1; or echo 0)
 t "app: a burst of j moves exactly one row" "1 1" "$hk1 $hk1b"
 command tmux -L $sock send-keys -t "=$hk:" NPage
-set -l hk2 (__tcg_screen_has "=$hk:" '*▐ s5*' 20; and echo 1; or echo 0)
+set -l hk2 (__tcg_screen_has "=$hk:" "*$__tcz_landing_frame_glyphs[5] s5*" 20; and echo 1; or echo 0)
 command tmux -L $sock send-keys -t "=$hk:" PPage
-set -l hk3 (__tcg_screen_has "=$hk:" '*▐ s1*' 20; and echo 1; or echo 0)
+set -l hk3 (__tcg_screen_has "=$hk:" "*$__tcz_landing_frame_glyphs[5] s1*" 20; and echo 1; or echo 0)
 t "app: PgDn and PgUp move by pages" "1 1" "$hk2 $hk3"
 command tmux -L $sock send-keys -t "=$hk:" j Enter
 set -l hkon ''
@@ -11770,11 +11770,11 @@ set -l ha (__tcz_landing_new)
 sleep 30 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =$ha" /dev/null >/dev/null 2>&1 &
 set -l hapids (jobs -p)
 __tcg_client_on $ha >/dev/null
-__tcg_ready "=$ha:" '*▐ s1*'
+__tcg_ready "=$ha:" "*$__tcz_landing_frame_glyphs[5] s1*"
 command tmux -L $sock send-keys -t "=$ha:" Down Down Down Down
-set -l ha1 (__tcg_screen_has "=$ha:" '*▐ s2*' 20; and echo 1; or echo 0)
+set -l ha1 (__tcg_screen_has "=$ha:" "*$__tcz_landing_frame_glyphs[5] s2*" 20; and echo 1; or echo 0)
 sleep 0.5
-set -l ha1b (__tcg_screen_has "=$ha:" '*▐ s2*' 1; and echo 1; or echo 0)
+set -l ha1b (__tcg_screen_has "=$ha:" "*$__tcz_landing_frame_glyphs[5] s2*" 1; and echo 1; or echo 0)
 t "app: a burst of Down (the ESC path) moves exactly one row" "1 1" "$ha1 $ha1b"
 command tmux -L $sock new-session -d -s zz -c /tmp
 set -l ha2 (__tcg_screen_has "=$ha:" '*│ zz*' 50; and echo 1; or echo 0)
@@ -11797,7 +11797,7 @@ command tmux -L $sock new-session -d -s _landing-5 -c $HOME fish --no-config -c 
 sleep 40 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =_landing-5" /dev/null >/dev/null 2>&1 &
 set -l hpids (jobs -p)
 __tcg_client_on _landing-5 >/dev/null
-__tcg_ready "=_landing-5:" '*▐ h01*'
+__tcg_ready "=_landing-5:" "*$__tcz_landing_frame_glyphs[5] h01*"
 set -l ht0 (date +%s%3N)
 for i in (seq 60)
     command tmux -L $sock send-keys -t "=_landing-5:" Down
@@ -11805,7 +11805,7 @@ for i in (seq 60)
 end
 set -l ht1 (date +%s%3N)
 sleep 1
-set -l hsel (command tmux -L $sock capture-pane -p -t "=_landing-5:" | string match -rg '▐ (h[0-9]+)')
+set -l hsel (command tmux -L $sock capture-pane -p -t "=_landing-5:" | string match -rg "$__tcz_landing_frame_glyphs[5] (h[0-9]+)")
 set -l hshown (__tcg_screen_has "=_landing-5:" "*MARK-$hsel*" 20; and echo 1; or echo 0)
 set -l hduring 0; set -l hafter 0
 for ts in (cat $hrec 2>/dev/null)
@@ -11853,7 +11853,7 @@ function __tcg_room --argument-names fifo --description 'a fresh server with s1.
     __tcg_kbd_client $fifo s1
 end
 function __tcg_at --argument-names landing --description 'the session the landing pointer is on'
-    command tmux -L $sock capture-pane -p -t "=$landing:" | string match -rg '▐ (s[0-9])'
+    command tmux -L $sock capture-pane -p -t "=$landing:" | string match -rg "$__tcz_landing_frame_glyphs[5] (s[0-9])"
 end
 set -l tyk /tmp/tcz-tyk-$fish_pid
 
@@ -11911,7 +11911,7 @@ __tcg_ready "=$tye:" '*d detach*'
 __tcg_type $tyk 'jcd\r'
 sleep 2
 set -l tyew (__tcg_where $tye)
-set -l tyemoved (__tcg_screen_has "=$tye:" '*▐ t2*' 1; and echo 1; or echo 0)
+set -l tyemoved (__tcg_screen_has "=$tye:" "*$__tcz_landing_frame_glyphs[5] t2*" 1; and echo 1; or echo 0)
 t "typeahead: j then cd + CR in one burst moves one row and nothing else" "$tye 1 1" "$tyew $tyemoved"
 for p in $typids; kill $p 2>/dev/null; end
 cleanup
@@ -11940,11 +11940,11 @@ cleanup
 __tcg_room $tyk
 set -l typids (jobs -p)
 set -l tys (__tcz_landing_new (__tcg_client_on s1))
-__tcg_screen_has "=$tys:" '*▐ s1*' 80 >/dev/null
+__tcg_screen_has "=$tys:" "*$__tcz_landing_frame_glyphs[5] s1*" 80 >/dev/null
 sleep 0.1
 __tcg_type $tyk '\e[B'; sleep 0.25
 __tcg_type $tyk '\e[B'
-set -l tysat (__tcg_screen_has "=$tys:" '*▐ s3*' 8; and echo 1; or echo 0)
+set -l tysat (__tcg_screen_has "=$tys:" "*$__tcz_landing_frame_glyphs[5] s3*" 8; and echo 1; or echo 0)
 t "typeahead: tapped Down in the settle window moves the pointer two rows" 1 "$tysat"
 for p in $typids; kill $p 2>/dev/null; end
 cleanup
@@ -11954,7 +11954,7 @@ cleanup
 __tcg_room $tyk
 set -l typids (jobs -p)
 set -l tys (__tcz_landing_new (__tcg_client_on s1))
-__tcg_screen_has "=$tys:" '*▐ s1*' 80 >/dev/null
+__tcg_screen_has "=$tys:" "*$__tcz_landing_frame_glyphs[5] s1*" 80 >/dev/null
 sleep 0.1
 set -l tysheld ''
 for i in (seq 24)
@@ -11972,7 +11972,7 @@ cleanup
 __tcg_room $tyk
 set -l typids (jobs -p)
 set -l tys (__tcz_landing_new (__tcg_client_on s1))
-__tcg_screen_has "=$tys:" '*▐ s1*' 80 >/dev/null
+__tcg_screen_has "=$tys:" "*$__tcz_landing_frame_glyphs[5] s1*" 80 >/dev/null
 sleep 0.1
 __tcg_type $tyk '\e[B'; sleep 0.4
 __tcg_type $tyk '\r'; sleep 1
@@ -11986,7 +11986,7 @@ cleanup
 __tcg_room $tyk
 set -l typids (jobs -p)
 set -l tys (__tcz_landing_new (__tcg_client_on s1))
-__tcg_screen_has "=$tys:" '*▐ s1*' 80 >/dev/null
+__tcg_screen_has "=$tys:" "*$__tcz_landing_frame_glyphs[5] s1*" 80 >/dev/null
 sleep 0.1
 set -l tyspre (__tcg_screen_has "=$tys:" '*MARK-s2*' 1; and echo 1; or echo 0)
 __tcg_type $tyk '\e[B'
@@ -12043,7 +12043,7 @@ cleanup
 __tcg_room $tyk
 set -l typids (jobs -p)
 set -l tyh (__tcz_landing_new (__tcg_client_on s1))
-__tcg_screen_has "=$tyh:" '*▐ s1*' 80 >/dev/null
+__tcg_screen_has "=$tyh:" "*$__tcz_landing_frame_glyphs[5] s1*" 80 >/dev/null
 sleep 0.3
 __tcg_type $tyk d; sleep 0.6
 __tcg_type $tyk d; sleep 0.6
@@ -12301,13 +12301,13 @@ command tmux -L $sock new-session -d -s zz -c /tmp sh -c "printf 'ZZ-PREVIEW\n';
 command tmux -L $sock kill-session -t =0
 set -l sww (command tmux -L $sock new-session -d -s sw -x 120 -y 40 -c /tmp -P -F '#{window_id} #{pane_id}' fish --no-config $lcat landing switch '' | string split ' ')
 __tcg_screen_has $sww[2] '*SWITCHING*' 50
-set -l sw0 (__tcg_cap $sww[2] | string match -rg '^▐ (\S+)')
+set -l sw0 (__tcg_cap $sww[2] | string match -rg '^'"$__tcz_landing_frame_glyphs[5]"' (\S+)')
 command tmux -L $sock resize-window -t $sww[1] -x 80 -y 30
 sleep 0.3
 command tmux -L $sock send-keys -t $sww[2] Down
 __tcg_screen_has $sww[2] '*ZZ-PREVIEW*' 30
 set -l sws (__tcg_cap $sww[2])
-set -l swsel (string match -rg '^▐ (\S+)' -- $sws)
+set -l swsel (string match -rg '^'"$__tcz_landing_frame_glyphs[5]"' (\S+)' -- $sws)
 set -l swdiv 0
 set -l swinlist 0
 for r in $sws[3..30]
@@ -12332,13 +12332,13 @@ end
 command tmux -L $sock kill-session -t =0
 set -l pgw (command tmux -L $sock new-session -d -s sw -x 80 -y 10 -c /tmp -P -F '#{window_id} #{pane_id}' fish --no-config $lcat landing switch '' | string split ' ')
 __tcg_screen_has $pgw[2] '*SWITCHING*' 50
-set -l pgseen (__tcg_cap $pgw[2] | string match -rg '^▐ (\S+)')
+set -l pgseen (__tcg_cap $pgw[2] | string match -rg '^'"$__tcz_landing_frame_glyphs[5]"' (\S+)')
 for k in PageUp PageUp PageDown
     set -l was $pgseen[-1]
     command tmux -L $sock send-keys -t $pgw[2] $k
     set -l now $was
     for i in (seq 30)
-        set now (__tcg_cap $pgw[2] | string match -rg '^▐ (\S+)')
+        set now (__tcg_cap $pgw[2] | string match -rg '^'"$__tcz_landing_frame_glyphs[5]"' (\S+)')
         test -n "$now"; and test "$now" != "$was"; and break
         sleep 0.1
     end

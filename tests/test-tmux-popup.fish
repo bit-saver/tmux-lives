@@ -163,19 +163,27 @@ function __tcp_band --description '"first-last" columns of argv[1] on the select
     end
     echo "$first-$last"
 end
-# The pointer takes the left rail's cell in its section's color; the band stops before the right rail in every section.
+# The pointer glyph is the frame glyph list's fifth entry, and every match below reads it from there: an empty one
+# would pass each of them.
+set -l ptrw (string length --visible -- "$__tcz_landing_frame_glyphs[5]")
+t "v4 list: the pointer glyph is set, one column wide, and none of the rail, the current session's ❯ or a fold row's ▸" "1 0" "$ptrw $(contains -- "$__tcz_landing_frame_glyphs[5]" │ ❯ ▸ ''; and echo 1; or echo 0)"
+# The pointer takes the left rail's cell in its section's color, off the band. The band lies behind the row's text
+# only: to the name's end on a row with no marker (g1, pi · 2d, ▸ older (3)), to the text area's end on one with (cp).
 set -l Ls (printf '%s\n' $FX | __tcz_popup_list_lines 40 0 '')
 set -l Lsc (printf '%s\n' $FX | __tcz_popup_list_lines 40 2 '')
 set -l Lsp (printf '%s\n' $FX | __tcz_popup_list_lines 40 4 '')
 set -l Lso (printf '%s\n' $FX | __tcz_popup_list_lines 40 6 '')
 set -l lsel (__tcp_cell $Ls[2] 1) (__tcp_band $Ls[2]) (__tcp_cell $Lsc[5] 1) (__tcp_band $Lsc[5]) \
     (__tcp_cell $Lsp[8] 1) (__tcp_band $Lsp[8]) (__tcp_cell $Lso[12] 1) (__tcp_band $Lso[12])
-t "v4 list: the pointer -- green in general, orange on a live session, a project and the older row; the band 1-38 on each" "2▐ 1-38 208▐ 1-38 208▐ 1-38 208▐ 1-38" "$lsel"
+t "v4 list: the pointer -- green in general, orange on a live session, a project and the older row; the band from the text's first column to its last character" "2$__tcz_landing_frame_glyphs[5] 3-4 208$__tcz_landing_frame_glyphs[5] 3-37 208$__tcz_landing_frame_glyphs[5] 3-9 208$__tcz_landing_frame_glyphs[5] 3-13" "$lsel"
 functions -e __tcp_band
+set -l lselw
+for l in $Ls[2] $Lsc[5] $Lsp[8] $Lso[12]; set -a lselw (string length --visible -- (vis "$l")); end
+t "v4 list: a row under the pointer keeps the width" "40 40 40 40" "$lselw"
 set -l Lc (printf '%s\n' $FX | __tcz_popup_list_lines 40 0 cw)
 t "v4 list: the current session off the pointer: a yellow ❯ in the rail cell, a yellow [current] just inside the right rail" 1 (string match -qr '^❯ cw +\[current\] │ $' -- (vis $Lc[6]); and string match -q -- (printf '\e[38;5;179m❯')'*' $Lc[6]; and string match -q -- (printf '*\e[38;5;179m[current]')'*' $Lc[6]; and echo 1; or echo 0)
 set -l Lcs (printf '%s\n' $FX | __tcz_popup_list_lines 40 3 cw)
-t "v4 list: the current session under the pointer: ▐ takes the rail cell, the name stays yellow, [current] goes dim" 1 (string match -qr '^▐ cw +\[current\] │ $' -- (vis $Lcs[6]); and string match -q -- (printf '*\e[38;5;179mcw')'*' $Lcs[6]; and string match -q -- (printf '*\e[2m[current]')'*' $Lcs[6]; and echo 1; or echo 0)
+t "v4 list: the current session under the pointer: the pointer takes the rail cell, the name stays yellow, [current] goes dim" 1 (string match -q -- "$__tcz_landing_frame_glyphs[5] cw *[current] │ " (vis $Lcs[6]); and string match -q -- (printf '*\e[38;5;179mcw')'*' $Lcs[6]; and string match -q -- (printf '*\e[2m[current]')'*' $Lcs[6]; and echo 1; or echo 0)
 set -l lrow (__tcz_popup_list_row 40 1 '' $FX[1])
 t "v4 list: the drawer draws a row as the list does (selected, live)" "$Ls[2]" "$lrow"
 # Only a live row can be current: the gray rows and an idle project never take the marker, even when a session shares the name.
@@ -285,7 +293,7 @@ for i in (seq 12)
     set -a SCM (printf 's%s\tgeneral\t0\t0\trow%s' $i $i)
 end
 set -g SCD (__tcz_popup_frame 11 20 0 8 '' 203 -- $SCM)
-t "frame: the selected row is on screen when the list overflows" 1 (string match -q '*▐ row12*' -- (vis "$SCD"); and echo 1; or echo 0)
+t "frame: the selected row is on screen when the list overflows" 1 (string match -q -- "*$__tcz_landing_frame_glyphs[5] row12*" (vis "$SCD"); and echo 1; or echo 0)
 set -g SCT (__tcz_popup_frame 0 20 0 8 '' 203 -- $SCM)
 t "frame: a selection above the fold stays top-anchored (non-regression)" 1 (string match -q '*╭── general*' -- (vis "$SCT[1]"); and echo 1; or echo 0)
 
@@ -293,10 +301,10 @@ t "frame: a selection above the fold stays top-anchored (non-regression)" 1 (str
 set -e __tcz_pd_top
 set -l s11 (__tcz_popup_frame 11 20 0 8 '' 203 -- $SCM)
 set -l s10 (__tcz_popup_frame 10 20 0 8 '' 203 -- $SCM)
-set -l s10p (string match -q '*▐ row11*' -- (vis "$s10"); and echo 1; or echo 0)
+set -l s10p (string match -q -- "*$__tcz_landing_frame_glyphs[5] row11*" (vis "$s10"); and echo 1; or echo 0)
 t "frame: ↑ below the fold moves the pointer, the window stays" "1 1" (test -n "$s11[1]" -a "$s11[1]" = "$s10[1]"; and echo 1; or echo 0)" $s10p"
 set -l s03 (__tcz_popup_frame 3 20 0 8 '' 203 -- $SCM)
-t "frame: the window scrolls up once the pointer passes its top" 1 (string match -q '*▐ row4*' -- (vis "$s03[1]"); and echo 1; or echo 0)
+t "frame: the window scrolls up once the pointer passes its top" 1 (string match -q -- "*$__tcz_landing_frame_glyphs[5] row4*" (vis "$s03[1]"); and echo 1; or echo 0)
 set -e __tcz_pd_top
 
 # --- frame: the list memo draws exactly what a full build draws ---
@@ -347,7 +355,7 @@ function __tcp_memo_cmp --argument-names sel listw current --description 'build 
     set -l b (__tcp_frame_ref $sel $listw 8 "$current" -- $MM | string collect)
     set -g __tcp_n (math $__tcp_n + 1)
     test "$a" = "$b"; or set -g __tcp_d (math $__tcp_d + 1)
-    string match -q '*▐*' -- "$a"; and set -g __tcp_p (math $__tcp_p + 1)
+    string match -q -- "*$__tcz_landing_frame_glyphs[5]*" "$a"; and set -g __tcp_p (math $__tcp_p + 1)
     test "$__tcz_pd_top" -gt 0; and set -g __tcp_s (math $__tcp_s + 1)
 end
 set -e __tcz_pd_top; set -e __tcp_ref_top; set -e __tcz_pf_lkey
@@ -419,7 +427,7 @@ function __tcz_popup_preview; printf 'PV-%s\n' $argv[1]; end
 function tmux; end
 set -g BM (printf 'g1\tgeneral\t0\t0\tg1') (printf 'g2\tgeneral\t0\t0\tg2') \
     (printf 'cp\tclaude\t1\t0\tcp') (printf '/h/projects/pi\tprojects\t0\t0\tpi · 2d')
-t "frame glyphs: the header line, its junction, the divider, the top line (the box-drawing fallback changes only this list)" "▔ ▕ ▕ ─" "$__tcz_landing_frame_glyphs"
+t "frame glyphs: the header line, its junction, the divider, the top line (the box-drawing fallback changes only this list), then the pointer: five entries" "▔ ▕ ▕ ─ 5" "$__tcz_landing_frame_glyphs[1..4] $(count $__tcz_landing_frame_glyphs)"
 set -l g $__tcz_landing_frame_glyphs
 set -g __tcz_pe_prev; set -g __tcz_pe_force 1; set -e __tcz_lp_key
 __tcz_landing_paint 0 30 100 0 landing '' -- $BM > /dev/null
@@ -458,7 +466,7 @@ t "paint: the switcher's header line and divider are teal (row 3's line and junc
 # The pointer is on g1 and the current session is g2: the marker follows <current>, not the pointer.
 set -l slv
 for r in $sl[4..30]; set -a slv (vis "$r"); end
-set -l slptr (string match -- '*▐ g1*' $slv)
+set -l slptr (string match -- "*$__tcz_landing_frame_glyphs[5] g1*" $slv)
 set -l slcur (string match -- '*[current]*' $slv)
 t "paint: the switcher marks the current session (g2, off the pointer) and not the pointer row (g1)" "1 0 1 1" "$(count $slptr) $(string match -q -- '*[current]*' $slptr; and echo 1; or echo 0) $(count $slcur) $(string match -q -- '*❯ g2*[current]*' $slcur; and echo 1; or echo 0)"
 # Under 60 columns there is no preview: the same plain top line, and a header line with no junction.
@@ -544,7 +552,7 @@ set -l hf2 (__tcz_popup_frame 1 20 30 8 '' 203 -- $HM | string join \n)
 set -g __tcz_pf_keep 0
 set -l hf3 (__tcz_popup_frame 1 20 30 8 '' 203 -- $HM | string join \n)
 set -l hcalls (cat $PREC2 | string join ,)
-set -l hkept (string match -q '*PV-alpha*' -- "$hf2"; and string match -q '*▐ beta*' -- (vis "$hf2"); and echo 1; or echo 0)
+set -l hkept (string match -q '*PV-alpha*' -- "$hf2"; and string match -q -- "*$__tcz_landing_frame_glyphs[5] beta*" (vis "$hf2"); and echo 1; or echo 0)
 set -l hnew (string match -q '*PV-beta*' -- "$hf3"; and echo 1; or echo 0)
 t "frame: with __tcz_pf_keep the pointer moves and the preview column is reused, not captured" "alpha,beta 1 1" "$hcalls $hkept $hnew"
 function tmux; echo $argv >> $TREC; end

@@ -20,9 +20,10 @@ set -g __tcz_landing_groups projects workspace work other
 set -g __tcz_landing_fold_categories older inactive
 # The row categories with no session behind them: an idle project's group, or a row that folds projects away.
 set -g __tcz_landing_idle_categories $__tcz_landing_groups $__tcz_landing_fold_categories
-# The landing frame's glyphs, drawn in the mode color: the header line, its junction over the divider, the divider,
-# the top line. The first three are eighth blocks; for a terminal that lacks them, ─ ┬ │ draw the same frame.
-set -g __tcz_landing_frame_glyphs ▔ ▕ ▕ ─
+# The landing frame's glyphs: the header line, its junction over the divider, the divider and the top line, drawn in
+# the mode color, then the pointer, drawn in its section's color. The first three are eighth blocks; for a terminal
+# that lacks them, ─ ┬ │ draw the same frame.
+set -g __tcz_landing_frame_glyphs ▔ ▕ ▕ ─ ➜
 # Folders that are never a project, with $HOME and $TMPDIR (macOS reports /tmp as /private/tmp),
 # and trees no folder below which is one either. Read by __tcz_generic_dir and discovery's skip.
 set -g __tcz_generic_folders / /tmp /var/tmp /private/tmp /private/var/tmp
@@ -2340,7 +2341,7 @@ function __tcz_popup_truncate --argument-names text width --description 'truncat
     echo -- "$out$rst…"
 end
 
-function __tcz_popup_list_row --argument-names listwidth sel current row --description 'pure: one chooser row, exactly <listwidth> columns, between its section'"'"'s rail and a right rail two columns in: green in general, orange in the claude section, gray for the inactive and older rows. A parked row is faint and marked [exited]. <sel> = 1: the ▐ pointer in its section'"'"'s color, on a band that stops before the right rail. <current>: the session marked [current].'
+function __tcz_popup_list_row --argument-names listwidth sel current row --description 'pure: one chooser row, exactly <listwidth> columns, between its section'"'"'s rail and a right rail two columns in: green in general, orange in the claude section, gray for the inactive and older rows. A parked row is faint and marked [exited]. <sel> = 1: the pointer in the rail cell, in its section'"'"'s color, and the band behind the text only. <current>: the session marked [current].'
     set -l f (string split -m 4 \t -- "$row")
     set -l name "$f[1]"; set -l cat "$f[2]"; set -l att "$f[3]"; set -l disp "$f[5]"
     # Section color (rail, pointer) and right-rail color; the text stops three columns short: a gap, the right rail, a blank.
@@ -2397,10 +2398,19 @@ function __tcz_popup_list_row --argument-names listwidth sel current row --descr
         test $iscur -eq 1; and test "$sel" != 1; and set mkpart (printf ' \e[38;5;179m%s\e[39m' $mk)
     end
     test -n "$ex"; and set mkpart (printf ' \e[2m%s\e[22m%s' $ex "$mkpart")
-    # The rail cell: the pointer on the band, the current session's ❯, or the section's rail.
+    # The rail cell: the pointer, the current session's ❯, or the section's rail.
     set -l lead (printf '\e[38;5;%sm│\e[39m ' $sc)
     test $iscur -eq 1; and set lead (printf '\e[38;5;179m❯\e[39m ')
-    test "$sel" = 1; and set lead (printf '%s\e[38;5;%sm▐\e[39m ' (__tcz_theme sel-bg) $sc)
+    if test "$sel" = 1
+        set lead (printf '\e[38;5;%sm%s\e[39m ' $sc $__tcz_landing_frame_glyphs[5])
+        # The band lies behind the row's text only: it ends after the last marker, else after the name.
+        set text (printf '%s%s' (__tcz_theme sel-bg) "$text")
+        if test -n "$mkpart"
+            set mkpart (printf '%s\e[49m' "$mkpart")
+        else
+            set text (printf '%s\e[49m' "$text")
+        end
+    end
     printf '%s%s%s%s \e[0m\e[38;5;%sm│\e[0m \n' "$lead" "$text" "$pads" "$mkpart" $rc
 end
 
