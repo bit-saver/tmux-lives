@@ -199,12 +199,20 @@ set -l LL (printf 'supercalifragilistic\tclaude\t1\t0\tsupercalifragilisticexpia
 t "v4 list: a long live name truncates with … and keeps its marker before the right rail" "30 1" "$(string length --visible -- (vis $LL[2])) $(string match -qr '….*\[attached\] │ $' -- (vis $LL[2]); and echo 1; or echo 0)"
 set -l LE (printf 'sx\tgeneral\t0\t0\tok✅done\n' | __tcz_popup_list_lines 20 0 '')
 t "v4 list: a wide-character name keeps the row 20 columns" 20 (string length --visible -- (vis $LE[2]))
-# v4.1: a parked row (a session in a Claude project with no claude running) is a claude-section row, faint, in no box.
+# v4.1: a parked row (a session in a Claude project with no claude running) is a claude-section row in no box:
+# its name faint, [exited] flush right and faint, before the row's other marker.
 set -l pkrow (printf 'pk\tparked\t0\t0\ttmux-lives')
 set -l pkgot (__tcz_popup_list_row 40 0 '' "$pkrow")
-set -l pkwant (printf '\e[38;5;208m│\e[39m \e[2mtmux-lives\e[22m%s \e[0m\e[38;5;208m│\e[0m ' (string repeat -n 25 ' '))
-t "v4.1 row: a parked row is faint between the orange rails" "$pkwant" "$pkgot"
+set -l pkwant (printf '\e[38;5;208m│\e[39m \e[2mtmux-lives\e[22m%s \e[2m[exited]\e[22m \e[0m\e[38;5;208m│\e[0m ' (string repeat -n 16 ' '))
+t "v4.1 row: a parked row -- its name faint, [exited] faint just inside the right rail" "$pkwant" "$pkgot"
+set -l pkatt (__tcz_popup_list_row 40 0 '' (printf 'pk\tparked\t1\t0\ttmux-lives'))
+set -l pkattwant (printf '\e[38;5;208m│\e[39m \e[2mtmux-lives\e[22m%s \e[2m[exited]\e[22m \e[2m[attached]\e[22m \e[0m\e[38;5;208m│\e[0m ' (string repeat -n 5 ' '))
+t "v4.1 row: a parked row another device is on -- [exited] before [attached], both faint" "$pkattwant" "$pkatt"
 set -l pkcur (__tcz_popup_list_row 40 0 pk "$pkrow")
+set -l pkcurwant (printf '\e[38;5;179m❯\e[39m \e[38;5;179mtmux-lives\e[39m%s \e[2m[exited]\e[22m \e[38;5;179m[current]\e[39m \e[0m\e[38;5;208m│\e[0m ' (string repeat -n 6 ' '))
+t "v4.1 row: a parked row that is the current session -- a yellow name, [exited] faint, [current] yellow" "$pkcurwant" "$pkcur"
+set -l pknarrow (vis (__tcz_popup_list_row 20 0 '' (printf 'pk\tparked\t1\t0\ttmux-lives')))
+t "v4.1 row: a marker text that leaves the name no room is dropped whole, and the row keeps its width" "│ tmux-lives      │ " "$pknarrow"
 t "v4.1 row: a parked row that is the current session is yellow, not faint" "1 0" "$(string match -q -- (printf '*\e[38;5;179mtmux-lives')'*' "$pkcur"; and echo 1; or echo 0) $(string match -q -- (printf '*\e[2mtmux-lives')'*' "$pkcur"; and echo 1; or echo 0)"
 # Lines: [1] general rule [2] g1 [3] claude rule [4] cp [5] pk [6] inactive box [7] ▸ inactive (2)
 set -l pkl (printf '%s\n' (printf 'g1\tgeneral\t0\t0\tg1') (printf 'cp\tclaude\t0\t0\tcp · task') "$pkrow" (printf 'inactive\tinactive\t0\tother 2\t▸ inactive (2)') | __tcz_popup_list_lines 40 -1 '')

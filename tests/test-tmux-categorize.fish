@@ -10371,15 +10371,20 @@ for p in $m3pids; kill $p 2>/dev/null; end
 rm -rf $m3home
 cleanup
 
-# v4.1 parked sessions: a live session with no claude whose active pane is in a discovered project goes to the
-# claude section as `parked`, after the claude rows, and its project leaves the idle rows and both counts.
-# Folders: repo (a repo; pkr sits in its sub/), plain (no repo; pkp sits two levels below), busy (pkc runs claude),
-# old (30 days; pko sits in it), idle and dusty (no session; dusty is 31 days old), stranger (a repo nobody discovered).
+# v4.1 parked sessions: a live session with no claude whose active pane is in a known project goes to the claude
+# section as `parked`, after the claude rows, and its project leaves the idle rows and both counts.
+# Folders and their sessions:
+# - repo (a repo): pkr in its sub/; pkin, born in /tmp, has its active pane (a split) in repo's sub/
+# - plain (no repo): pkp two levels below; pkhome in plain/home, which the last model call makes $HOME
+# - build: pkw, running a command; busy: pkc, running claude; old (30 days): pko
+# - hid (a repo hidden with x, not discovered): pkh
+# - idle: pkout, born there, has its active pane (a split) in /tmp; dusty (31 days): no session
+# - stranger (a repo nobody discovered): pks
 fresh_server
 set -l pk /tmp/tcz-pk-$fish_pid
 rm -rf $pk
 mkdir -p $pk/repo/.git $pk/repo/sub $pk/repo/nested/.git $pk/plain/deep/er $pk/plain/api/.git $pk/plain/api/src \
-    $pk/busy/.git $pk/old/.git $pk/idle/.git $pk/dusty/.git $pk/stranger/.git
+    $pk/plain/home $pk/build/.git $pk/busy/.git $pk/old/.git $pk/hid/.git $pk/idle/.git $pk/dusty/.git $pk/stranger/.git
 set -l pka (__tcz_landing_projects_at $pk/repo/sub $pk/repo $pk/plain)
 t "projects_at: a subfolder of a discovered repo -> the repo" "$pk/repo" "$pka"
 set -l pkb (__tcz_landing_projects_at $pk/plain/deep/er $pk/repo $pk/plain)
@@ -10393,17 +10398,32 @@ t "projects_at: a folder in no discovered project -> nothing" "0" (count $pku)
 
 command tmux -L $sock new-session -d -s pkr -c $pk/repo/sub
 command tmux -L $sock new-session -d -s pkp -c $pk/plain/deep/er
+command tmux -L $sock new-session -d -s pkhome -c $pk/plain/home
 command tmux -L $sock new-session -d -s pko -c $pk/old
+command tmux -L $sock new-session -d -s pkh -c $pk/hid
 command tmux -L $sock new-session -d -s pks -c $pk/stranger
+command tmux -L $sock new-session -d -s pkin -c /tmp
+command tmux -L $sock split-window -t "=pkin:" -c $pk/repo/sub
+command tmux -L $sock new-session -d -s pkout -c $pk/idle
+command tmux -L $sock split-window -t "=pkout:" -c /tmp
+command tmux -L $sock new-session -d -s pkw -c $pk/build 'sleep 600'
 command tmux -L $sock new-session -d -s pkc -c $pk/busy "$shimdir/claude --enable-auto-mode"
 sleep 0.5
+# A pane reads as its shell until its command starts.
+for i in (seq 50)
+    set -l pkcmds (command tmux -L $sock list-panes -a -F '#{pane_current_command}' 2>/dev/null)
+    contains -- sleep $pkcmds; and contains -- claude $pkcmds; and break
+    sleep 0.1
+end
 set -l pknow (date +%s)
 set -l pkdisc (printf '%s\t%s' $pk/repo (math $pknow - 60)) \
     (printf '%s\t%s' $pk/plain (math $pknow - 70)) \
     (printf '%s\t%s' $pk/busy (math $pknow - 80)) \
+    (printf '%s\t%s' $pk/build (math $pknow - 85)) \
     (printf '%s\t%s' $pk/idle (math $pknow - 90)) \
     (printf '%s\t%s' $pk/old (math $pknow - 30 \* 86400)) \
     (printf '%s\t%s' $pk/dusty (math $pknow - 31 \* 86400))
+__tcz_landing_hide (printf '%s\t%s' $pk/hid $pknow)
 set -l pkm (__tcz_landing_model x -- $pkdisc)
 set -l pkcats; set -l pkparked; set -l pkgeneral
 for r in $pkm
@@ -10412,10 +10432,14 @@ for r in $pkm
     test "$f[2]" = parked; and set -a pkparked $f[1]
     test "$f[2]" = general; and set -a pkgeneral $f[1]
 end
-t "model v4.1: general, then claude, then the parked sessions, then the inactive row" "general general claude parked parked parked inactive" "$pkcats"
-t "model v4.1: parked = in a repo's subfolder, below a non-repo project, in an old project" "pko pkp pkr" "$(printf '%s\n' $pkparked | sort | string join ' ')"
-t "model v4.1: a session in an undiscovered repo stays general (with fresh_server's own session)" "0 pks" "$(printf '%s\n' $pkgeneral | sort | string join ' ')"
-t "model v4.1: a session running claude stays claude" "pkc"\t"claude" (string match -r -- '^pkc\t[^\t]*' $pkm)
+t "model v4.1: general, then claude, then the parked sessions, then the inactive row" "general general general claude parked parked parked parked parked parked parked inactive" "$pkcats"
+t "model v4.1: parked = its active pane in a repo's subfolder (pkr, pkin), below a non-repo project (pkp, pkhome), in an old project, in a hidden one, running a command there" "pkh pkhome pkin pko pkp pkr pkw" "$(printf '%s\n' $pkparked | sort | string join ' ')"
+t "model v4.1: general = in an undiscovered repo, its active pane outside the project it was born in (pkout), and fresh_server's own session" "0 pkout pks" "$(printf '%s\n' $pkgeneral | sort | string join ' ')"
+t "model v4.1: parked rows keep the overview's order -- the one running a command first" pkw "$pkparked[1]"
+set -l pkhrow (string match -r -- '^pkh\t[^\t]*' $pkm)
+t "model v4.1: a project hidden with x still parks its session" "pkh"\t"parked" "$pkhrow"
+set -l pkcrow (string match -r -- '^pkc\t[^\t]*' $pkm)
+t "model v4.1: a session running claude stays claude, listed once" "pkc"\t"claude" "$pkcrow"
 t "model v4.1: parked and running projects leave both counts -- idle and dusty remain" "inactive"\t"inactive"\t"0"\t"other 1 · older 1"\t"▸ inactive (2)" "$pkm[-1]"
 set -l pkall (__tcz_landing_model x --all -- $pkdisc)
 set -l pkproj
@@ -10424,7 +10448,14 @@ for r in $pkall
     contains -- $f[2] $__tcz_landing_groups; and set -a pkproj (path basename -- $f[1])
 end
 t "model v4.1: opened all the way, only the projects with no session are listed" "idle dusty" "$pkproj"
-rm -rf $pk
+# A generic folder never parks: with $HOME on pkhome's folder, plain (no repo) is the project above it.
+set -l pkhome_save $HOME
+set -gx HOME $pk/plain/home
+set -l pkgm (__tcz_landing_model x -- $pkdisc)
+set -gx HOME $pkhome_save
+set -l pkgrow (string match -r -- '^pkhome\t[^\t]*' $pkgm)
+t "model v4.1: a session in a generic folder is never parked, even below a discovered project that is no repo" "pkhome"\t"general" "$pkgrow"
+rm -rf $pk; rm -f (__tcz_claude_project_hidden)
 cleanup
 
 # --- landing: the running app, driven through a real pty client ---
