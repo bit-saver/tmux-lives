@@ -301,7 +301,21 @@ git commit -m "feat(landing): a session in a Claude project stays under claude a
 
 ---
 
-### Task 2: Fit review
+### Task 2: The pointer is an arrow, the band hugs the text
+
+Spec: the pointer bullet under Drawing and "Rulings for the pointer (2026-12-13)".
+
+**Files:** `functions/tmux-categorize.fish` (`__tcz_landing_frame_glyphs`, line 25; `__tcz_popup_list_row`: its `--description`, the rail-cell comment, the `sel` lead and the final `printf`); `tests/test-tmux-popup.fish` (the pointer cell, the band range, the globs that find the pointer, the test that pins the frame glyph list); `tests/test-tmux-categorize.fish` (every chooser-screen match on the pointer glyph; NOT the five theme-picker lines near 3647–3664, which assert the old glyph's absence there).
+
+- [ ] **Step 1:** The glyph joins the frame glyph list as its fifth entry (`➜`), so it stays spelled once and the tests read it; update the comment above the list.
+- [ ] **Step 2 (tests first, RED):** popup suite — the selected row's first cell is the list's fifth glyph in the section's color (green in general, orange on a live claude row, a project row and a fold row); the band starts under the first character of the text and ends under its last (the name's when the row has no marker, the marker's when it has one), never under the arrow, the blank after it, the padding or the gap; a pin that the fifth glyph is set, one column wide, and differs from the rail `│`, the current marker `❯` and the fold rows' `▸` (without it every `"*$glyph name*"` match could pass on an empty variable).
+- [ ] **Step 3:** `__tcz_popup_list_row`: the `sel` lead is the glyph in the section's color plus a blank, with no band; the band (`__tcz_theme sel-bg`, closed with `\e[49m`) opens before the text and closes after the marker text when there is one, else right after the text, before the padding. Every line stays `<listwidth>` columns.
+- [ ] **Step 4:** categorize suite — replace each literal pointer glyph in a chooser-screen match with the list entry, including the wait helper that polls for the pointer's absence (left as the old glyph it would pass every time). Prove at least three converted matches are awake by pointing the list's fifth entry at another glyph in a scratch tree and watching them fail.
+- [ ] **Step 5:** popup and categorize suites, plain and `--no-config`, one at a time: zero `^FAIL`, `ALL PASS`. Commit.
+
+---
+
+### Task 3: Fit review
 
 - [ ] **Step 1:** Run the `fit-review` skill on the branch with base = `8d66852` (the commit before this plan's first task): reuse, parallel paths, vocabulary, idioms, comment density, tests reshaping code. Fix what it finds, re-run the suites it touches, commit.
 
