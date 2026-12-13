@@ -335,11 +335,6 @@ Reverse-engineered from palettes the user had already praised, then confirmed 7/
 | 2 | Big-three **mean** chroma ≤ **0.095** | Yes — scaled down together so the three keep their relative structure rather than flattening to one value |
 | 3 | Big-three max lightness ≤ **0.70** | Yes — **but the clamp targets 0.695** (quantisation headroom against the chroma clamp that runs next). Do not tidy to 0.70 — `[[three_bounds_palette_rule]]` |
 
-### Still open
-
-**All six arrangements place `text` at ramp index 1 or 7** (both ends of the chroma curve), so at
-`peakPos ≈ 0.5`, `text` renders at C 0.011–0.013.
-
 ### OKLCH facts that make an assertion unsatisfiable if guessed
 
 `peakC` is gamut-capped **hue-dependently** (0.26 at purple, 0.15 at green); hue families need a 25°
@@ -540,11 +535,17 @@ per-tab `_landing-N` chooser (`general`, then `claude`: live sessions, then one 
 - **v4** — the category carries the layout: `general` (running folded in) first, `claude` live (overview order),
   then the fold rows (`__tcz_landing_fold_categories`): `inactive` stands for every idle project; the model's
   `--open` lists the recent ones by `<group>` plus `older`, `--all` everything (until the app restarts).
-  Up/Down wrap, page keys stop. `__tcz_popup_list_row` draws a row with a right rail;
+  Up/Down wrap, page keys stop. `__tcz_popup_list_row` draws a row;
   `__tcz_popup_list_lines` records `__tcz_pl_row/_line/_first`, memo-copied to `__tcz_pf_rrow/_rline/_rfirst`.
-  Paint: top line, badge + legend, header line, frame, in the mode color (203/37); glyphs:
-  `__tcz_landing_frame_glyphs`. `landing switch <client> [--take]` = the switcher: no settle, Esc/actions
+  Paint: top line, badge + legend, header line, frame, in the mode color (203/37).
+  `landing switch <client> [--take]` = the switcher: no settle, Esc/actions
   close it, `x` on the current session lands the client.
+- **v4.1** — `parked` = a live session, no claude, its active pane in a known project (discovered or hidden,
+  never a generic folder; `__tcz_landing_projects_at`, also the busy rule): claude section after the claude
+  rows, faint, `[exited]` (it gives way to the name), its project off the idle rows. Pointer =
+  `__tcz_landing_frame_glyphs[5]` in the rail cell (tests read the list); the band (`__tcz_theme band`,
+  `band-edge` cells at both ends) lies behind the row's text only. The pointer follows a live session by
+  name across a category change.
 - **x** — live row: `__tcz_landing_confirm`, kill, pointer to a live neighbor. Gray row: `__tcz_landing_hide`
   (a fold row asks first). ⚠ An `x` within 1 s of the last `x` is ignored. `__tcz_lp_note` (`killed`/`hid`/`could not …`) replaces the legend until the
   next taken key; it is in the paint key.
@@ -565,18 +566,16 @@ per-tab `_landing-N` chooser (`general`, then `claude`: live sessions, then one 
   `script` forwards EOF as Ctrl-D and detaches within ~100 ms.
 - `pane-died` is **window-scoped** (`show-hooks -gw`, not `-g`); `show-hooks` lists *unset* hook names, so
   assert on the `[N]` form. Test servers need `-f /dev/null` or the live fragment's hooks fire in them.
-- Throwaway-server rehearsal recipe: `[[landing-session]]`.
 
 ---
 
 ## Current state — 2026-12-13
 
-Everything through chooser v4 (`db343b4`) is live on rocket. **Open (handoff 12-13):** keep a session in
-`claude` after its claude exits; the pointer glyph. Then the workspace-TUI sidebar; type-to-filter deferred
-(`[[landing-session]]`). ⛔ Vault on hold since 12-08: the landing spec's vault copy is pending.
+Chooser v4.1 (code through `3e15d41`) is merged, awaiting `fisher update` and a device look; rocket runs
+v4. **Open:** the user's arrow pick (`➜` stands in) and the pointer on `[current]`
+(`artifacts/glyphtest.fish`, rounds 28 and 30). Then the workspace-TUI sidebar (`[[landing-session]]`). ⛔ Vault on hold since 12-08: the landing spec's vault copy is pending.
 
-**Autostart needs a terminal and skips VS Code** (`__tmux_should_autostart`): VS Code Remote-SSH's
-environment probe is an interactive login fish, and exec'ing tmux there broke its Open Folder.
+**Autostart needs a terminal and skips VS Code** (`__tmux_should_autostart`; why: `[[landing-session]]`).
 
 ### Theme work — ON HOLD since 2026-09-21/22
 
@@ -593,12 +592,9 @@ Target: the seed **verbatim** + its shades + greys (colour calls are Claude's); 
 
 ### Open
 
-- **Theme picker 20 s scroll lockups** (10-02) did not reproduce.
 - README's `--polarity`/`--range` retired-settings line — unverified.
-- **iTerm2 real host** — wanted (`OSC 1337 RemoteHost`), deferred 2026-10-01.
-- **Login hardening pending:** a landing session that vanishes before the attach `exec` ends the SSH login
-  (`has-session` guard). Related: the login `exec`s tmux, so detach ends SSH — the user said skip (12-01).
-- `close`'s help row still says "and exit" (a test pins it); with landing on the tab lands instead.
+- **Login hardening pending** (a `has-session` guard before the attach `exec`); detach ends SSH: skip (12-01).
+- Can-wait minors, iTerm2 real host, `close`'s help row, the rehearsal recipe: `[[landing-session]]`.
 
 ---
 
