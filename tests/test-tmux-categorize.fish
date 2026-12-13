@@ -10371,6 +10371,62 @@ for p in $m3pids; kill $p 2>/dev/null; end
 rm -rf $m3home
 cleanup
 
+# v4.1 parked sessions: a live session with no claude whose active pane is in a discovered project goes to the
+# claude section as `parked`, after the claude rows, and its project leaves the idle rows and both counts.
+# Folders: repo (a repo; pkr sits in its sub/), plain (no repo; pkp sits two levels below), busy (pkc runs claude),
+# old (30 days; pko sits in it), idle and dusty (no session; dusty is 31 days old), stranger (a repo nobody discovered).
+fresh_server
+set -l pk /tmp/tcz-pk-$fish_pid
+rm -rf $pk
+mkdir -p $pk/repo/.git $pk/repo/sub $pk/repo/nested/.git $pk/plain/deep/er $pk/plain/api/.git $pk/plain/api/src \
+    $pk/busy/.git $pk/old/.git $pk/idle/.git $pk/dusty/.git $pk/stranger/.git
+set -l pka (__tcz_landing_projects_at $pk/repo/sub $pk/repo $pk/plain)
+t "projects_at: a subfolder of a discovered repo -> the repo" "$pk/repo" "$pka"
+set -l pkb (__tcz_landing_projects_at $pk/plain/deep/er $pk/repo $pk/plain)
+t "projects_at: anywhere below a discovered project that is no repo -> that project" "$pk/plain" "$pkb"
+set -l pkn (__tcz_landing_projects_at $pk/repo/nested $pk/repo $pk/plain)
+t "projects_at: a repo nested in a discovered repo is not in it" "0" (count $pkn)
+set -l pkboth (__tcz_landing_projects_at $pk/plain/api/src $pk/plain/api $pk/plain)
+t "projects_at: every project the folder is in, the repo it maps to and the non-repo project above" "$pk/plain/api $pk/plain" "$pkboth"
+set -l pku (__tcz_landing_projects_at $pk/stranger $pk/repo $pk/plain)
+t "projects_at: a folder in no discovered project -> nothing" "0" (count $pku)
+
+command tmux -L $sock new-session -d -s pkr -c $pk/repo/sub
+command tmux -L $sock new-session -d -s pkp -c $pk/plain/deep/er
+command tmux -L $sock new-session -d -s pko -c $pk/old
+command tmux -L $sock new-session -d -s pks -c $pk/stranger
+command tmux -L $sock new-session -d -s pkc -c $pk/busy "$shimdir/claude --enable-auto-mode"
+sleep 0.5
+set -l pknow (date +%s)
+set -l pkdisc (printf '%s\t%s' $pk/repo (math $pknow - 60)) \
+    (printf '%s\t%s' $pk/plain (math $pknow - 70)) \
+    (printf '%s\t%s' $pk/busy (math $pknow - 80)) \
+    (printf '%s\t%s' $pk/idle (math $pknow - 90)) \
+    (printf '%s\t%s' $pk/old (math $pknow - 30 \* 86400)) \
+    (printf '%s\t%s' $pk/dusty (math $pknow - 31 \* 86400))
+set -l pkm (__tcz_landing_model x -- $pkdisc)
+set -l pkcats; set -l pkparked; set -l pkgeneral
+for r in $pkm
+    set -l f (string split \t -- $r)
+    set -a pkcats $f[2]
+    test "$f[2]" = parked; and set -a pkparked $f[1]
+    test "$f[2]" = general; and set -a pkgeneral $f[1]
+end
+t "model v4.1: general, then claude, then the parked sessions, then the inactive row" "general general claude parked parked parked inactive" "$pkcats"
+t "model v4.1: parked = in a repo's subfolder, below a non-repo project, in an old project" "pko pkp pkr" "$(printf '%s\n' $pkparked | sort | string join ' ')"
+t "model v4.1: a session in an undiscovered repo stays general (with fresh_server's own session)" "0 pks" "$(printf '%s\n' $pkgeneral | sort | string join ' ')"
+t "model v4.1: a session running claude stays claude" "pkc"\t"claude" (string match -r -- '^pkc\t[^\t]*' $pkm)
+t "model v4.1: parked and running projects leave both counts -- idle and dusty remain" "inactive"\t"inactive"\t"0"\t"other 1 · older 1"\t"▸ inactive (2)" "$pkm[-1]"
+set -l pkall (__tcz_landing_model x --all -- $pkdisc)
+set -l pkproj
+for r in $pkall
+    set -l f (string split \t -- $r)
+    contains -- $f[2] $__tcz_landing_groups; and set -a pkproj (path basename -- $f[1])
+end
+t "model v4.1: opened all the way, only the projects with no session are listed" "idle dusty" "$pkproj"
+rm -rf $pk
+cleanup
+
 # --- landing: the running app, driven through a real pty client ---
 function __tcg_screen_has --argument-names target glob tries --description 'poll capture-pane of <target> (0.1 s steps) until a line matches <glob>'
     for i in (seq $tries)
@@ -10926,6 +10982,58 @@ for p in $knpids; kill $p 2>/dev/null; end
 rm -rf $pj $kn $tmux_lives_project_cache
 cleanup
 functions -e __tcg_kn_ptr
+
+# v4.1: when claude exits in the session under the pointer, its row turns parked and moves below the other claude
+# row; the pointer stays on that session (a pointer that keeps its place lands on the other one).
+# The list is [0, two claude sessions]: pfa in project one, pfb in project two, each claude started from a shell.
+function __tcg_pf_rows --argument-names target --description 'the two projects'"'"' rows on <target>'"'"'s screen, top down, each as its rail or pointer and its project: "│ two ▐ one"'
+    command tmux -L $sock capture-pane -p -t $target 2>/dev/null | string match -rg '^(▐|│) (one|two)\b' | string join ' '
+end
+fresh_server
+set -l pj $tmux_lives_claude_projects_dir
+set -l pfd /tmp/tcz-pf-$fish_pid
+rm -rf $pj $pfd; rm -f $tmux_lives_project_cache
+mkdir -p $pj/-one $pj/-two $pfd/one $pfd/two
+__tcg_conv $pj/-one/s.jsonl $pfd/one '1 hour ago'
+__tcg_conv $pj/-two/s.jsonl $pfd/two '1 hour ago'
+command tmux -L $sock new-session -d -s pfa -c $pfd/one /bin/sh
+command tmux -L $sock new-session -d -s pfb -c $pfd/two /bin/sh
+command tmux -L $sock send-keys -t "=pfa:" "$shimdir/claude --name pfa" Enter
+command tmux -L $sock send-keys -t "=pfb:" "$shimdir/claude --name pfb" Enter
+set -l pfl (__tcz_landing_new)
+sleep 30 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =$pfl" /dev/null >/dev/null 2>&1 &
+set -l pfpids (jobs -p)
+__tcg_client_on $pfl >/dev/null
+__tcg_ready "=$pfl:" '*d detach*'
+# A row reads "project · task" only while claude runs there.
+__tcg_screen_has "=$pfl:" '*one · pfa*' 50 >/dev/null
+__tcg_screen_has "=$pfl:" '*two · pfb*' 50 >/dev/null
+command tmux -L $sock send-keys -t "=$pfl:" j
+set -l pfat                           # the first claude row: its project, its session
+for i in (seq 20)
+    set pfat (command tmux -L $sock capture-pane -p -t "=$pfl:" 2>/dev/null | string match -rg '^▐ (one|two) · (pf[ab])\b')
+    test (count $pfat) -eq 2; and break
+    sleep 0.1
+end
+set -l pfother (string match -v -- "$pfat[1]" one two)
+# Its claude exits; the shell it was started from stays.
+__tcz_ps_flush
+for p in (__tcz_pid_children (command tmux -L $sock list-panes -t "=$pfat[2]:" -F '#{pane_pid}' 2>/dev/null))
+    kill $p 2>/dev/null
+end
+# The app refreshes every 3 s.
+set -l pfrows
+for i in (seq 80)
+    set pfrows (__tcg_pf_rows "=$pfl:")
+    test "$pfrows" = "│ $pfother ▐ $pfat[1]"; and break
+    sleep 0.1
+end
+t "app v4.1: claude exits under the pointer -- the pointer stays on that session's row, not the other's" "1 $pfat[1]" "$(test (count $pfat) -eq 2; and echo 1; or echo 0) $(string match -rg '▐ (\w+)' -- "$pfrows")"
+t "app v4.1: ... and that row, now parked, sits below the other claude row" "$pfother $pfat[1]" "$(string replace -ra '[▐│] ' '' -- "$pfrows")"
+for p in $pfpids; kill $p 2>/dev/null; end
+rm -rf $pj $pfd $tmux_lives_project_cache
+cleanup
+functions -e __tcg_pf_rows
 
 # x then y on a session renamed while the prompt waited (the status tick renames sessions): nothing was killed, so row 2
 # reads could not kill <name> and the pointer stays on the row. The list is [0, ren1]: a pointer sent to a neighbor

@@ -116,6 +116,17 @@ function __tcz_claude_project_of --argument-names folder --description 'pure: a 
     echo $p
 end
 
+function __tcz_landing_projects_at --argument-names folder --description 'pure: the discovered projects (argv[2..]) that <folder> is in, one per line, or nothing: the project it maps to (__tcz_claude_project_of), and each one above it that is no git repo (~/Work/myEMS, whose api/ and web/ are repos).'
+    set -l known $argv[2..]
+    set -l proj (__tcz_claude_project_of "$folder")
+    test -n "$proj"; and contains -- "$proj" $known; and echo $proj
+    set -l up (path dirname -- "$folder")
+    while string match -qr -- '^/.' "$up"
+        contains -- "$up" $known; and not test -e "$up/.git"; and echo $up
+        set up (path dirname -- "$up")
+    end
+end
+
 function __tcz_display_name --argument-names category project task --description 'compose what a human reads: "project · task" for a claude session, the project alone for anything else. The task is DELIBERATELY ignored outside the claude category — that is what stops a node dev server reading as `node`. Uses U+00B7, the same separator the status bar already puts between fields. Returns nothing when there is neither a project nor a task, leaving the caller on the tmux name.'
     if test "$category" = claude; and test -n "$project"; and test -n "$task"
         echo "$project · $task"
@@ -1642,7 +1653,7 @@ end
 
 # --- the landing app: a full-pane chooser, one per tab (_landing-N) ---------
 
-function __tcz_landing_model --argument-names self --description '__tcz_landing_model <self> [--open|--all] [-- <discovery rows>]: chooser rows "target\tcategory\tmark\tlast\tdisplay" for <self> (mark 2: a client of my device is on it, 1: some client). Live general, then live claude sessions (most recently attached first), then every idle project behind "▸ inactive (N)"; --open: the recent ones by group and "▸ older (N)"; --all: all of them.'
+function __tcz_landing_model --argument-names self --description '__tcz_landing_model <self> [--open|--all] [-- <discovery rows>]: chooser rows "target\tcategory\tmark\tlast\tdisplay" for <self> (mark 2: a client of my device is on it, 1: some client). Live general, then live claude sessions (most recently attached first) and the parked ones (no claude, in a discovered project), then every idle project behind "▸ inactive (N)"; --open: the recent ones by group and "▸ older (N)"; --all: all of them.'
     set -e argv[1]
     # How far the gray rows are opened: empty (folded), --open or --all.
     set -l depth
@@ -1674,8 +1685,19 @@ function __tcz_landing_model --argument-names self --description '__tcz_landing_
             test "$dev" = "$mine"; and set -a here $csess[$j]
         end
     end
-    # Live rows in the overview's order: a claude session goes to the claude section, everything else to general.
-    set -l crows; set -l grows
+    set -l disc
+    if test "$argv[1]" = --
+        set disc $argv[2..]
+    else
+        set disc (__tcz_claude_projects)
+    end
+    set -l known
+    for line in $disc
+        set -a known (string split -f1 $TAB -- $line)
+    end
+    # Live rows in the overview's order. A claude session goes to the claude section; so does a parked one (no
+    # claude, its active pane in a discovered project), after them. Everything else is general.
+    set -l crows; set -l grows; set -l parked; set -l parkedat
     for line in (__tcz_overview)
         set -l f (string split -m 4 $TAB -- $line)
         test (count $f) -ge 5; or continue
@@ -1687,24 +1709,20 @@ function __tcz_landing_model --argument-names self --description '__tcz_landing_
         end
         if test "$f[2]" = claude
             set -a crows (printf '%s\tclaude\t%s\t%s\t%s' $f[1] $mark $f[4] "$f[5]")
+            continue
+        end
+        set -l at (__tcz_tmux_activepath $f[1])
+        if test -n "$at"; and test -n "$(__tcz_landing_projects_at $at $known)"
+            set -a parked (printf '%s\tparked\t%s\t%s\t%s' $f[1] $mark $f[4] "$f[5]")
+            set -a parkedat $at
         else
             set -a grows (printf '%s\tgeneral\t%s\t%s\t%s' $f[1] $mark $f[4] "$f[5]")
         end
     end
-    # A project is running when a claude pane works on it:
-    # - in its folder, or anywhere in the repo or worktree that maps to it (__tcz_claude_project_of);
-    # - for a project that is no git repo (~/Work/myEMS, whose api/ and web/ are repos), anywhere below it.
-    set -l cwds (__tcz_claude_cwds)
-    set -l busy $cwds
-    for cwd in $cwds
-        set -l proj (__tcz_claude_project_of $cwd)
-        test -n "$proj"; and set -a busy $proj
-    end
-    set -l disc
-    if test "$argv[1]" = --
-        set disc $argv[2..]
-    else
-        set disc (__tcz_claude_projects)
+    # A project is running when a claude pane or a parked session is in it.
+    set -l busy
+    for cwd in (__tcz_claude_cwds) $parkedat
+        set -a busy (__tcz_landing_projects_at $cwd $known)
     end
     set -l after (__tcz_landing_older_after)
     set -l now
@@ -1714,13 +1732,6 @@ function __tcz_landing_model --argument-names self --description '__tcz_landing_
         set -l f (string split -m 1 $TAB -- $line)
         test (count $f) -eq 2; or continue
         contains -- $f[1] $busy; and continue
-        if not test -e "$f[1]/.git"
-            set -l below 0
-            for cwd in $cwds
-                string match -q -- "$f[1]/*" "$cwd"; and set below 1; and break
-            end
-            test $below -eq 1; and continue
-        end
         test -n "$now"; or set now (date +%s)
         set -l secs (math $now - $f[2])
         if test "$depth" != --all; and test $secs -gt $after
@@ -1734,7 +1745,7 @@ function __tcz_landing_model --argument-names self --description '__tcz_landing_
     for r in $grows
         printf '%s\n' $r
     end
-    for r in $crows
+    for r in $crows $parked
         printf '%s\n' $r
     end
     if test -z "$depth"; and test (count $pf) -gt 0
@@ -1980,14 +1991,22 @@ function __tcz_landing --argument-names mode client --description 'the landing a
             set -l keep (string replace -r '^([^\t]*\t[^\t]*)\t.*$' '$1' -- $model[(math $sel + 1)])
             set model (__tcz_landing_model "$self" $depth -- $disc)
             set -l at (contains -i -- "$keep" (string replace -r '^([^\t]*\t[^\t]*)\t.*$' '$1' -- $model))
-            if test -z "$keep"; and test -n "$current"
-                # The switcher opens on the current session: a live row, which a gray row can share a name with.
+            # A live session to find by name: the switcher's current one when it opens, or the one under the
+            # pointer when its category changed (claude started or exited there). A gray row can share its name.
+            set -l follow
+            if test -z "$keep"
+                set follow "$current"
+            else if test -z "$at"
+                set -l kf (string split \t -- $keep)
+                contains -- "$kf[2]" $__tcz_landing_idle_categories; or set follow $kf[1]
+            end
+            if test -n "$follow"
                 set -l i 0
                 for r in $model
                     set i (math $i + 1)
                     set -l rf (string split -m 2 \t -- $r)
                     contains -- "$rf[2]" $__tcz_landing_idle_categories; and continue
-                    test "$rf[1]" = "$current"; and set at $i; and break
+                    test "$rf[1]" = "$follow"; and set at $i; and break
                 end
             end
             if test -n "$at"
@@ -2320,7 +2339,7 @@ function __tcz_popup_truncate --argument-names text width --description 'truncat
     echo -- "$out$rst…"
 end
 
-function __tcz_popup_list_row --argument-names listwidth sel current row --description 'pure: one chooser row, exactly <listwidth> columns, between its section'"'"'s rail and a right rail two columns in: green in general, orange in the claude section, gray for the inactive and older rows. <sel> = 1: the ▐ pointer in its section'"'"'s color, on a band that stops before the right rail. <current>: the session marked [current].'
+function __tcz_popup_list_row --argument-names listwidth sel current row --description 'pure: one chooser row, exactly <listwidth> columns, between its section'"'"'s rail and a right rail two columns in: green in general, orange in the claude section, gray for the inactive and older rows. A parked row (a session in a Claude project, no claude running) is faint. <sel> = 1: the ▐ pointer in its section'"'"'s color, on a band that stops before the right rail. <current>: the session marked [current].'
     set -l f (string split -m 4 \t -- "$row")
     set -l name "$f[1]"; set -l cat "$f[2]"; set -l att "$f[3]"; set -l disp "$f[5]"
     # Section color (rail, pointer) and right-rail color; the text stops three columns short: a gap, the right rail, a blank.
@@ -2354,7 +2373,7 @@ function __tcz_popup_list_row --argument-names listwidth sel current row --descr
     set -l pad (math $namespace - (string length --visible -- "$shown"))
     test $pad -lt 0; and set pad 0
     set -l pads (string repeat -n $pad ' ')
-    # Idle projects are muted (the name, then its age), the inactive and older rows gray, the current session yellow.
+    # Idle projects are muted (the name, then its age), the inactive and older rows gray, the current session yellow, a parked one faint.
     set -l text "$shown"
     if contains -- "$cat" $__tcz_landing_groups
         set -l nl (string length -- (string replace -r ' · [^·]*$' '' -- "$disp"))
@@ -2365,6 +2384,8 @@ function __tcz_popup_list_row --argument-names listwidth sel current row --descr
         set text (printf '\e[38;5;247m%s\e[39m' "$shown")
     else if test $iscur -eq 1
         set text (printf '\e[38;5;179m%s\e[39m' "$shown")
+    else if test "$cat" = parked
+        set text (printf '\e[2m%s\e[22m' "$shown")
     end
     set -l mkpart ''
     if test -n "$mk"
@@ -2387,9 +2408,9 @@ function __tcz_popup_list_lines --argument-names listwidth selidx current --desc
         set -l f (string split -m 4 \t -- $row)
         test (count $f) -ge 5; or continue
         # Sections: general, else claude. Boxes: an idle project's group, and the inactive or older row's own.
-        set -l rsect claude; set -l rbox $f[2]
+        set -l rsect claude; set -l rbox ''
         test "$f[2]" = general; and set rsect general
-        contains -- "$f[2]" claude general; and set rbox ''
+        contains -- "$f[2]" $__tcz_landing_idle_categories; and set rbox $f[2]
         set -l first 0
         if test "$rsect" != "$sect"
             set -l c 208
