@@ -198,6 +198,8 @@ set -l Lc (printf '%s\n' $FX | __tcz_popup_list_lines 40 0 cw)
 t "v4 list: the current session off the pointer: a yellow ❯ in the rail cell, a yellow [current] just inside the right rail" 1 (string match -qr '^❯ cw +\[current\] │ $' -- (vis $Lc[6]); and string match -q -- (printf '\e[38;5;179m❯')'*' $Lc[6]; and string match -q -- (printf '*\e[38;5;179m[current]')'*' $Lc[6]; and echo 1; or echo 0)
 set -l Lcs (printf '%s\n' $FX | __tcz_popup_list_lines 40 3 cw)
 t "v4 list: the current session under the pointer: the pointer takes the rail cell, the name stays yellow, [current] goes dim" 1 (string match -q -- "$__tcz_landing_frame_glyphs[5] cw *[current] │ " (vis $Lcs[6]); and string match -q -- (printf '*\e[38;5;179mcw')'*' $Lcs[6]; and string match -q -- (printf '*\e[2m[current]')'*' $Lcs[6]; and echo 1; or echo 0)
+set -l lcsptr (__tcp_cell $Lcs[6] 1)
+t "v4 list: on the current session the pointer is yellow, not its section's orange" "179$__tcz_landing_frame_glyphs[5]" "$lcsptr"
 set -l lrow (__tcz_popup_list_row 40 1 '' $FX[1])
 t "v4 list: the drawer draws a row as the list does (selected, live)" "$Ls[2]" "$lrow"
 # Only a live row can be current: the gray rows and an idle project never take the marker, even when a session shares the name.

@@ -2342,7 +2342,7 @@ function __tcz_popup_truncate --argument-names text width --description 'truncat
     echo -- "$out$rst…"
 end
 
-function __tcz_popup_list_row --argument-names listwidth sel current row --description 'pure: one chooser row, exactly <listwidth> columns, between its section'"'"'s rail and a right rail two columns in: green in general, orange in the claude section, gray for the inactive and older rows. A parked row is faint and marked [exited]. <sel> = 1: the pointer in the rail cell, in the section color; the band behind the text, fading at both ends. <current>: the session marked [current].'
+function __tcz_popup_list_row --argument-names listwidth sel current row --description 'pure: one chooser row, exactly <listwidth> columns, between its section'"'"'s rail and a right rail two columns in: green in general, orange in the claude section, gray for the fold rows. A parked row is faint and marked [exited]. <sel> = 1: the pointer in the rail cell, in the section color (yellow on <current>); the band behind the text, fading at both ends. <current>: the [current] session.'
     set -l f (string split -m 4 \t -- "$row")
     set -l name "$f[1]"; set -l cat "$f[2]"; set -l att "$f[3]"; set -l disp "$f[5]"
     # Section color (rail, pointer) and right-rail color; the text stops three columns short: a gap, the right rail, a blank.
@@ -2420,7 +2420,10 @@ function __tcz_popup_list_row --argument-names listwidth sel current row --descr
     if test "$sel" = 1
         # The band fades at both ends: a half-tone cell before the text and one after it.
         set -l edge (__tcz_theme band-edge)
-        set lead (printf '\e[38;5;%sm%s\e[39m%s ' $sc $__tcz_landing_frame_glyphs[5] $edge)
+        # The pointer is its section's color, yellow on the current session.
+        set -l pc $sc
+        test $iscur -eq 1; and set pc 179
+        set lead (printf '\e[38;5;%sm%s\e[39m%s ' $pc $__tcz_landing_frame_glyphs[5] $edge)
         set body (printf '%s%s%s \e[49m' (__tcz_theme band) "$body" $edge)
         set tail (string sub -s 2 -- "$tail")
     end

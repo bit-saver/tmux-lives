@@ -543,7 +543,7 @@ per-tab `_landing-N` chooser (`general`, then `claude`: live sessions, then one 
 - **v4.1** — `parked` = a live session, no claude, its active pane in a known project (discovered or hidden,
   never a generic folder; `__tcz_landing_projects_at`, also the busy rule): claude section after the claude
   rows, faint, `[exited]` (it gives way to the name), its project off the idle rows. Pointer =
-  `__tcz_landing_frame_glyphs[5]` in the rail cell (tests read the list); the band (`__tcz_theme band`,
+  `__tcz_landing_frame_glyphs[5]` in the rail cell, yellow on `[current]` (tests read the list); the band (`__tcz_theme band`,
   `band-edge` cells at both ends) lies behind the row's text only. The pointer follows a live session by
   name across a category change.
 - **x** — live row: `__tcz_landing_confirm`, kill, pointer to a live neighbor. Gray row: `__tcz_landing_hide`
@@ -571,9 +571,8 @@ per-tab `_landing-N` chooser (`general`, then `claude`: live sessions, then one 
 
 ## Current state — 2026-12-13
 
-Chooser v4.1 (code through `3e15d41`) is merged, awaiting `fisher update` and a device look; rocket runs
-v4. **Open:** the user's arrow pick (`➜` stands in) and the pointer on `[current]`
-(`artifacts/glyphtest.fish`, rounds 28 and 30). Then the workspace-TUI sidebar (`[[landing-session]]`). ⛔ Vault on hold since 12-08: the landing spec's vault copy is pending.
+Chooser v4.1 is live on rocket (his `fisher update`, 12-13: "Looks fantastic!"); its last commit, the yellow
+pointer on `[current]`, needs one more `fisher update`. Mac unverified. **Next:** the workspace-TUI sidebar (`[[landing-session]]`). ⛔ Vault on hold since 12-08: the landing spec's vault copy is pending.
 
 **Autostart needs a terminal and skips VS Code** (`__tmux_should_autostart`; why: `[[landing-session]]`).
 
