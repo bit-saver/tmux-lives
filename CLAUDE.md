@@ -569,12 +569,11 @@ per-tab `_landing-N` chooser (`general`, then `claude`: live sessions, then one 
 
 ---
 
-## Current state — 2026-12-08
+## Current state — 2026-12-13
 
-Everything through the autostart fixes (`92d18fc`) is live on rocket. **Chooser v4 (`db343b4`) is merged and
-awaits `fisher update` + a device smoke test**. Next: the
-workspace-TUI sidebar; type-to-filter is deferred (`[[landing-session]]`). ⛔ Vault on hold since 12-08: the
-landing spec's vault copy is pending.
+Everything through chooser v4 (`db343b4`) is live on rocket. **Open (handoff 12-13):** keep a session in
+`claude` after its claude exits; the pointer glyph. Then the workspace-TUI sidebar; type-to-filter deferred
+(`[[landing-session]]`). ⛔ Vault on hold since 12-08: the landing spec's vault copy is pending.
 
 **Autostart needs a terminal and skips VS Code** (`__tmux_should_autostart`): VS Code Remote-SSH's
 environment probe is an interactive login fish, and exec'ing tmux there broke its Open Folder.
