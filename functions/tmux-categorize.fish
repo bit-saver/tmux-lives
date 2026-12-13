@@ -117,7 +117,7 @@ function __tcz_claude_project_of --argument-names folder --description 'pure: a 
     echo $p
 end
 
-function __tcz_landing_projects_at --argument-names folder --description 'pure: the discovered projects (argv[2..]) that <folder> is in, one per line, or nothing: the project it maps to (__tcz_claude_project_of), and each one above it that is no git repo (~/Work/myEMS, whose api/ and web/ are repos).'
+function __tcz_landing_projects_at --argument-names folder --description 'pure: the known projects (argv[2..]) that <folder> is in, one per line, or nothing: the project it maps to (__tcz_claude_project_of), and each one above it that is no git repo (~/Work/myEMS, whose api/ and web/ are repos).'
     set -l known $argv[2..]
     set -l proj (__tcz_claude_project_of "$folder")
     test -n "$proj"; and contains -- "$proj" $known; and echo $proj
@@ -1693,13 +1693,14 @@ function __tcz_landing_model --argument-names self --description '__tcz_landing_
         set disc (__tcz_claude_projects)
     end
     # Known projects: discovery's, and those hidden with x (hiding takes a project off the idle rows only).
-    set -l known
-    for line in $disc (__tcz_hidden_read)
-        set -a known (string split -f1 $TAB -- $line)
-    end
+    # With no row at all string split would read stdin.
+    set -l known $disc (__tcz_hidden_read)
+    set -q known[1]; and set known (string split -f1 $TAB -- $known)
+    # A project is running when a parked session or a claude pane is in it.
+    set -l busy
     # Live rows in the overview's order. A claude session goes to the claude section; so does a parked one (no
     # claude, its active pane in a known project and no generic folder), after them. Everything else is general.
-    set -l crows; set -l grows; set -l parked; set -l parkedat
+    set -l crows; set -l grows; set -l parked
     for line in (__tcz_overview)
         set -l f (string split -m 4 $TAB -- $line)
         test (count $f) -ge 5; or continue
@@ -1714,16 +1715,16 @@ function __tcz_landing_model --argument-names self --description '__tcz_landing_
             continue
         end
         set -l at (__tcz_tmux_activepath $f[1])
-        if test -n "$at"; and not __tcz_generic_dir "$at"; and test -n "$(__tcz_landing_projects_at $at $known)"
+        set -l projs
+        test -n "$at"; and not __tcz_generic_dir "$at"; and set projs (__tcz_landing_projects_at $at $known)
+        if set -q projs[1]
             set -a parked (printf '%s\tparked\t%s\t%s\t%s' $f[1] $mark $f[4] "$f[5]")
-            set -a parkedat $at
+            set -a busy $projs
         else
             set -a grows (printf '%s\tgeneral\t%s\t%s\t%s' $f[1] $mark $f[4] "$f[5]")
         end
     end
-    # A project is running when a claude pane or a parked session is in it.
-    set -l busy
-    for cwd in (__tcz_claude_cwds) $parkedat
+    for cwd in (__tcz_claude_cwds)
         set -a busy (__tcz_landing_projects_at $cwd $known)
     end
     set -l after (__tcz_landing_older_after)
@@ -2341,7 +2342,7 @@ function __tcz_popup_truncate --argument-names text width --description 'truncat
     echo -- "$out$rst…"
 end
 
-function __tcz_popup_list_row --argument-names listwidth sel current row --description 'pure: one chooser row, exactly <listwidth> columns, between its section'"'"'s rail and a right rail two columns in: green in general, orange in the claude section, gray for the inactive and older rows. A parked row is faint and marked [exited]. <sel> = 1: the pointer in the rail cell, in its section'"'"'s color, and the band behind the text only. <current>: the session marked [current].'
+function __tcz_popup_list_row --argument-names listwidth sel current row --description 'pure: one chooser row, exactly <listwidth> columns, between its section'"'"'s rail and a right rail two columns in: green in general, orange in the claude section, gray for the inactive and older rows. A parked row is faint and marked [exited]. <sel> = 1: the pointer in the rail cell, in the section color; the band behind the text, fading at both ends. <current>: the session marked [current].'
     set -l f (string split -m 4 \t -- "$row")
     set -l name "$f[1]"; set -l cat "$f[2]"; set -l att "$f[3]"; set -l disp "$f[5]"
     # Section color (rail, pointer) and right-rail color; the text stops three columns short: a gap, the right rail, a blank.
@@ -2365,20 +2366,29 @@ function __tcz_popup_list_row --argument-names listwidth sel current row --descr
     # A parked row is marked [exited], before its other marker.
     set -l ex ''
     test "$cat" = parked; and set ex '[exited]'
-    # The markers sit flush right, a space before each; they are dropped together when the name would get no room.
+    # The markers sit flush right, a space before each. The row's own is dropped when the name would get no room;
+    # [exited] gives way sooner: it stays only when the whole name still fits beside it.
     set -l namespace $textw
-    for m in $ex $mk
-        test -n "$m"; and set namespace (math $namespace - (string length -- "$m") - 1)
+    if test -n "$mk"
+        set namespace (math $textw - (string length -- "$mk") - 1)
+        if test $namespace -lt 1
+            set mk ''; set namespace $textw
+        end
     end
-    if test $namespace -lt 1
-        set ex ''; set mk ''; set namespace $textw
+    if test -n "$ex"
+        set -l room (math $namespace - (string length -- "$ex") - 1)
+        if test $room -ge 1; and test $room -ge (string length --visible -- "$disp")
+            set namespace $room
+        else
+            set ex ''
+        end
     end
     test $namespace -lt 1; and set namespace 1
     set -l shown (__tcz_popup_truncate "$disp" $namespace)
     set -l pad (math $namespace - (string length --visible -- "$shown"))
     test $pad -lt 0; and set pad 0
     set -l pads (string repeat -n $pad ' ')
-    # Idle projects are muted (the name, then its age), the inactive and older rows gray, the current session yellow, a parked one faint.
+    # Idle projects are muted (name, then age), the fold rows gray, the current session yellow, a parked one faint.
     set -l text "$shown"
     if contains -- "$cat" $__tcz_landing_groups
         set -l nl (string length -- (string replace -r ' · [^·]*$' '' -- "$disp"))
@@ -2398,20 +2408,23 @@ function __tcz_popup_list_row --argument-names listwidth sel current row --descr
         test $iscur -eq 1; and test "$sel" != 1; and set mkpart (printf ' \e[38;5;179m%s\e[39m' $mk)
     end
     test -n "$ex"; and set mkpart (printf ' \e[2m%s\e[22m%s' $ex "$mkpart")
+    # The row's text, which the band lies behind under the pointer, and what follows it up to the right rail:
+    # the text runs through the last marker, else it is the name alone and the padding follows.
+    set -l body "$text$pads$mkpart"; set -l tail ' '
+    if test -z "$mkpart"
+        set body "$text"; set tail "$pads "
+    end
     # The rail cell: the pointer, the current session's ❯, or the section's rail.
     set -l lead (printf '\e[38;5;%sm│\e[39m ' $sc)
     test $iscur -eq 1; and set lead (printf '\e[38;5;179m❯\e[39m ')
     if test "$sel" = 1
-        set lead (printf '\e[38;5;%sm%s\e[39m ' $sc $__tcz_landing_frame_glyphs[5])
-        # The band lies behind the row's text only: it ends after the last marker, else after the name.
-        set text (printf '%s%s' (__tcz_theme sel-bg) "$text")
-        if test -n "$mkpart"
-            set mkpart (printf '%s\e[49m' "$mkpart")
-        else
-            set text (printf '%s\e[49m' "$text")
-        end
+        # The band fades at both ends: a half-tone cell before the text and one after it.
+        set -l edge (__tcz_theme band-edge)
+        set lead (printf '\e[38;5;%sm%s\e[39m%s ' $sc $__tcz_landing_frame_glyphs[5] $edge)
+        set body (printf '%s%s%s \e[49m' (__tcz_theme band) "$body" $edge)
+        set tail (string sub -s 2 -- "$tail")
     end
-    printf '%s%s%s%s \e[0m\e[38;5;%sm│\e[0m \n' "$lead" "$text" "$pads" "$mkpart" $rc
+    printf '%s%s%s\e[0m\e[38;5;%sm│\e[0m \n' "$lead" "$body" "$tail" $rc
 end
 
 function __tcz_popup_list_lines --argument-names listwidth selidx current --description 'landing rows (stdin) -> the chooser list, every line <listwidth> wide: general, then claude (live sessions, a box per directory, the gray inactive or older box); right rails, no bottom borders. Pointer on row #<selidx> (-1: none); <current> marked. Records each row, its line and the first line its window keeps in __tcz_pl_row, __tcz_pl_line and __tcz_pl_first.'
@@ -5036,7 +5049,7 @@ function __tcz_theme_picker --argument-names client --description 'interactive t
     return 0
 end
 
-function __tcz_theme --argument-names role --description 'tl theme palette -> truecolor SGR for a named role (brand/border/title/key/muted/value/mark/flash/sel-bg/sel-fg/reset)'
+function __tcz_theme --argument-names role --description 'tl theme palette -> truecolor SGR for a named role (brand/border/title/key/muted/value/mark/flash/sel-bg/sel-fg/band/band-edge/reset)'
     switch $role
         case brand;  printf '\e[38;2;255;138;31m'
         case border; printf '\e[38;2;168;106;44m'
@@ -5057,6 +5070,9 @@ function __tcz_theme --argument-names role --description 'tl theme palette -> tr
         case flash;  printf '\e[38;2;95;168;232m'
         case sel-bg; printf '\e[48;2;25;25;19m'     # near-black band: must read as CHROME, never as one of the scheme colors beside it (2026-07-17 picker feedback)
         case sel-fg; printf '\e[38;2;242;239;233m'
+        # The chooser's band, a little lighter than a dark background, and the half-tone cell on each end of it.
+        case band;      printf '\e[48;2;48;48;42m'
+        case band-edge; printf '\e[48;2;44;44;38m'
         case reset;  printf '\e[0m'
     end
 end

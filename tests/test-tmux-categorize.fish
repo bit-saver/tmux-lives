@@ -11015,7 +11015,8 @@ cleanup
 functions -e __tcg_kn_ptr
 
 # v4.1: when claude exits in the session under the pointer, its row turns parked and moves below the other claude
-# row; the pointer stays on that session (a pointer that keeps its place lands on the other one).
+# row; the pointer stays on that session (a pointer that keeps its place lands on the other one). When claude starts
+# there again the row is a claude row once more, back above the other, and the pointer is still on it.
 # The list is [0, two claude sessions]: pfa in project one, pfb in project two, each claude started from a shell.
 function __tcg_pf_rows --argument-names target --description 'the two projects'"'"' rows on <target>'"'"'s screen, top down, each as its first cell (the rail or the pointer) and its project'
     command tmux -L $sock capture-pane -p -t $target 2>/dev/null | string match -rg '^('"$__tcz_landing_frame_glyphs[5]"'|│) (one|two)\b' | string join ' '
@@ -11032,7 +11033,7 @@ command tmux -L $sock new-session -d -s pfb -c $pfd/two /bin/sh
 command tmux -L $sock send-keys -t "=pfa:" "$shimdir/claude --name pfa" Enter
 command tmux -L $sock send-keys -t "=pfb:" "$shimdir/claude --name pfb" Enter
 set -l pfl (__tcz_landing_new)
-sleep 30 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =$pfl" /dev/null >/dev/null 2>&1 &
+sleep 45 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =$pfl" /dev/null >/dev/null 2>&1 &
 set -l pfpids (jobs -p)
 __tcg_client_on $pfl >/dev/null
 __tcg_ready "=$pfl:" '*d detach*'
@@ -11061,6 +11062,15 @@ for i in (seq 80)
 end
 t "app v4.1: claude exits under the pointer -- the pointer stays on that session's row, not the other's" "1 $pfat[1]" "$(test (count $pfat) -eq 2; and echo 1; or echo 0) $(string match -rg "$__tcz_landing_frame_glyphs[5]"' (\w+)' -- "$pfrows")"
 t "app v4.1: ... and that row, now parked, sits below the other claude row" "$pfother $pfat[1]" "$(string replace -ra "[$__tcz_landing_frame_glyphs[5]│] " '' -- "$pfrows")"
+command tmux -L $sock send-keys -t "=$pfat[2]:" "$shimdir/claude --name $pfat[2]" Enter
+set -l pfback
+for i in (seq 80)
+    set pfback (__tcg_pf_rows "=$pfl:")
+    test "$pfback" = "$__tcz_landing_frame_glyphs[5] $pfat[1] │ $pfother"; and break
+    sleep 0.1
+end
+set -l pfclaude (__tcg_screen_has "=$pfl:" "*$pfat[1] · $pfat[2]*" 1; and echo 1; or echo 0)
+t "app v4.1: claude starts there again -- a claude row once more, back above the other, the pointer still on it" "1 $__tcz_landing_frame_glyphs[5] $pfat[1] │ $pfother" "$pfclaude $pfback"
 for p in $pfpids; kill $p 2>/dev/null; end
 rm -rf $pj $pfd $tmux_lives_project_cache
 cleanup

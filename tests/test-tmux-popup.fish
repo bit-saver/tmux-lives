@@ -147,36 +147,50 @@ set -l lfrule (string match -q -- '*1;38;5;245m*' $LF[7]; and echo 1; or echo 0)
 set -l lfrow (string match -q -- '*38;5;247m▸ inactive (5)*' $LF[8]; and echo 1; or echo 0)
 t "v4 list: folded, 8 lines -- the inactive box's wordless bold gray rule, then its row in gray 247 with a gray right rail, and nothing after it" "8 │ "(string repeat -n 36 ─)"╮  1 1 245│" "$(count $LF) $(vis $LF[7]) $lfrule $lfrow $(__tcp_cell $LF[8] 39)"
 
-function __tcp_band --description '"first-last" columns of argv[1] on the selection band (__tcz_theme sel-bg); 0-0 when none'
-    set -l bg (__tcz_theme sel-bg)
-    set -l on 0; set -l col 0; set -l first 0; set -l last 0
-    for tok in (string match -ar '\e\[[0-9;]*m|[^\e]' -- "$argv[1]")
+function __tcp_bg --argument-names line role --description 'the columns of <line> whose background is __tcz_theme <role>, as runs: "3-4", "2,5"; - when none, ? for an unknown role'
+    set -l want (__tcz_theme $role)
+    test -n "$want"; or begin; echo '?'; return; end
+    set -l cur ''; set -l col 0; set -l runs; set -l a 0; set -l b 0
+    for tok in (string match -ar '\e\[[0-9;]*m|[^\e]' -- "$line")
         if string match -qr '^\e\[' -- "$tok"
-            test "$tok" = "$bg"; and set on 1
-            string match -qr '^\e\[(0|49)?m$' -- "$tok"; and set on 0
+            string match -qr '^\e\[48;' -- "$tok"; and set cur $tok
+            string match -qr '^\e\[(0|49)?m$' -- "$tok"; and set cur ''
             continue
         end
         set col (math $col + 1)
-        test $on -eq 1; or continue
-        test $first -eq 0; and set first $col
-        set last $col
+        if test "$cur" = "$want"
+            test $a -eq 0; and set a $col
+            set b $col
+        else if test $a -gt 0
+            set -a runs $a-$b; set a 0
+        end
     end
-    echo "$first-$last"
+    test $a -gt 0; and set -a runs $a-$b
+    set -q runs[1]; or set runs -
+    string join , (string replace -r '^(\d+)-\1$' '$1' -- $runs)
 end
 # The pointer glyph is the frame glyph list's fifth entry, and every match below reads it from there: an empty one
-# would pass each of them.
+# would pass each of them, and an ASCII one could be a glob or regex metacharacter.
 set -l ptrw (string length --visible -- "$__tcz_landing_frame_glyphs[5]")
-t "v4 list: the pointer glyph is set, one column wide, and none of the rail, the current session's ❯ or a fold row's ▸" "1 0" "$ptrw $(contains -- "$__tcz_landing_frame_glyphs[5]" │ ❯ ▸ ''; and echo 1; or echo 0)"
-# The pointer takes the left rail's cell in its section's color, off the band. The band lies behind the row's text
-# only: to the name's end on a row with no marker (g1, pi · 2d, ▸ older (3)), to the text area's end on one with (cp).
+t "v4 list: the pointer glyph is set, one column wide, none of the rail, the current session's ❯ or a fold row's ▸, and not ASCII" "1 0 0" "$ptrw $(contains -- "$__tcz_landing_frame_glyphs[5]" │ ❯ ▸ ''; and echo 1; or echo 0) $(string match -qr '^[\x00-\x7f]*$' -- "$__tcz_landing_frame_glyphs[5]"; and echo 1; or echo 0)"
+t "theme: the chooser's band is lighter than the background, its edge a half-tone between the two" (printf '\e[48;2;48;48;42m \e[48;2;44;44;38m') "$(__tcz_theme band) $(__tcz_theme band-edge)"
+# The pointer takes the left rail's cell in its section's color, on the plain background. The band lies behind the
+# row's text: to the name's end on a row with no marker (g1, pi · 2d, ▸ older (3)), to the text area's end on one
+# with (cp). The cell before it and the cell after it are the band's half-tone edge.
 set -l Ls (printf '%s\n' $FX | __tcz_popup_list_lines 40 0 '')
 set -l Lsc (printf '%s\n' $FX | __tcz_popup_list_lines 40 2 '')
 set -l Lsp (printf '%s\n' $FX | __tcz_popup_list_lines 40 4 '')
 set -l Lso (printf '%s\n' $FX | __tcz_popup_list_lines 40 6 '')
-set -l lsel (__tcp_cell $Ls[2] 1) (__tcp_band $Ls[2]) (__tcp_cell $Lsc[5] 1) (__tcp_band $Lsc[5]) \
-    (__tcp_cell $Lsp[8] 1) (__tcp_band $Lsp[8]) (__tcp_cell $Lso[12] 1) (__tcp_band $Lso[12])
-t "v4 list: the pointer -- green in general, orange on a live session, a project and the older row; the band from the text's first column to its last character" "2$__tcz_landing_frame_glyphs[5] 3-4 208$__tcz_landing_frame_glyphs[5] 3-37 208$__tcz_landing_frame_glyphs[5] 3-9 208$__tcz_landing_frame_glyphs[5] 3-13" "$lsel"
-functions -e __tcp_band
+set -l lsel
+for l in $Ls[2] $Lsc[5] $Lsp[8] $Lso[12]
+    set -a lsel (__tcp_cell $l 1) (__tcp_bg $l band) (__tcp_bg $l band-edge)
+end
+t "v4 list: the pointer -- green in general, orange on a live session, a project and the older row; the band from the text's first column to its last character, a half-tone cell on each end" "2$__tcz_landing_frame_glyphs[5] 3-4 2,5 208$__tcz_landing_frame_glyphs[5] 3-37 2,38 208$__tcz_landing_frame_glyphs[5] 3-9 2,10 208$__tcz_landing_frame_glyphs[5] 3-13 2,14" "$lsel"
+# A name that fills the text area: the edge after it is the gap cell. A row off the pointer has no band and no edge.
+set -l lfull (__tcz_popup_list_row 40 1 '' (printf 'full\tgeneral\t0\t0\t%s' (string repeat -n 35 x)))
+t "v4 list: a name that fills the text area -- the band to its end, the gap cell its edge, the right rail plain" "3-37 2,38 40" "$(__tcp_bg $lfull band) $(__tcp_bg $lfull band-edge) $(string length --visible -- (vis $lfull))"
+t "v4 list: a row off the pointer has no band and no edge" "- -" "$(__tcp_bg $L[2] band) $(__tcp_bg $L[2] band-edge)"
+functions -e __tcp_bg
 set -l lselw
 for l in $Ls[2] $Lsc[5] $Lsp[8] $Lso[12]; set -a lselw (string length --visible -- (vis "$l")); end
 t "v4 list: a row under the pointer keeps the width" "40 40 40 40" "$lselw"
@@ -219,8 +233,17 @@ t "v4.1 row: a parked row another device is on -- [exited] before [attached], bo
 set -l pkcur (__tcz_popup_list_row 40 0 pk "$pkrow")
 set -l pkcurwant (printf '\e[38;5;179m❯\e[39m \e[38;5;179mtmux-lives\e[39m%s \e[2m[exited]\e[22m \e[38;5;179m[current]\e[39m \e[0m\e[38;5;208m│\e[0m ' (string repeat -n 6 ' '))
 t "v4.1 row: a parked row that is the current session -- a yellow name, [exited] faint, [current] yellow" "$pkcurwant" "$pkcur"
-set -l pknarrow (vis (__tcz_popup_list_row 20 0 '' (printf 'pk\tparked\t1\t0\ttmux-lives')))
-t "v4.1 row: a marker text that leaves the name no room is dropped whole, and the row keeps its width" "│ tmux-lives      │ " "$pknarrow"
+# [exited] gives way to the name: it shows only when the whole name fits beside it and the row's other marker.
+set -l pkhoa (printf 'hoa\tparked\t1\t0\thouse-of-auto')
+set -l pk40 (vis (__tcz_popup_list_row 40 0 '' "$pkhoa"))
+set -l pk33 (vis (__tcz_popup_list_row 33 0 '' "$pkhoa"))
+set -l pk16 (vis (__tcz_popup_list_row 16 0 '' "$pkhoa"))
+t "v4.1 row: at 40 columns the whole name, [exited] and [attached]" "│ house-of-auto   [exited] [attached] │ " "$pk40"
+t "v4.1 row: [exited] gives way to the name -- at 33 columns the whole name and [attached] only" "│ house-of-auto     [attached] │ " "$pk33"
+t "v4.1 row: at 16 columns [attached] would leave the name no room -- no marker, the name cut" "│ house-of-a… │ " "$pk16"
+set -l pksel (__tcz_popup_list_row 40 1 '' (printf 'pk\tparked\t1\t0\ttmux-lives'))
+set -l pkselwant (printf '\e[38;5;208m%s\e[39m%s %s\e[2mtmux-lives\e[22m%s \e[2m[exited]\e[22m \e[2m[attached]\e[22m%s \e[49m\e[0m\e[38;5;208m│\e[0m ' $__tcz_landing_frame_glyphs[5] (__tcz_theme band-edge) (__tcz_theme band) (string repeat -n 5 ' ') (__tcz_theme band-edge))
+t "v4.1 row: a parked row under the pointer -- the faint name and both markers on the band, a half-tone cell on each end" "$pkselwant" "$pksel"
 t "v4.1 row: a parked row that is the current session is yellow, not faint" "1 0" "$(string match -q -- (printf '*\e[38;5;179mtmux-lives')'*' "$pkcur"; and echo 1; or echo 0) $(string match -q -- (printf '*\e[2mtmux-lives')'*' "$pkcur"; and echo 1; or echo 0)"
 # Lines: [1] general rule [2] g1 [3] claude rule [4] cp [5] pk [6] inactive box [7] ▸ inactive (2)
 set -l pkl (printf '%s\n' (printf 'g1\tgeneral\t0\t0\tg1') (printf 'cp\tclaude\t0\t0\tcp · task') "$pkrow" (printf 'inactive\tinactive\t0\tother 2\t▸ inactive (2)') | __tcz_popup_list_lines 40 -1 '')
