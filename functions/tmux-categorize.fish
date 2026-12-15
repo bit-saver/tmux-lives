@@ -1897,14 +1897,16 @@ function __tcz_landing_header_line --argument-names listw prevw cols color --des
     printf '\e[38;5;%sm%s\e[0m' $color "$line"
 end
 
-function __tcz_tty_drain --description 'discard input until 0.3 s pass with none: a burst whose tail straggles in over several reads is one burst'
-    set -l n 1
-    while test "$n" -gt 0
+function __tcz_tty_drain --argument-names last --description 'discard input until 0.3 s pass with none: a burst whose tail straggles in over several reads is one burst. <last> is the key token read just before; true when the burst, that key included, ended in Return.'
+    set -l got x
+    while test -n "$got"
         # VMIN 0 still returns at once while bytes flow; only the final, empty read waits.
         stty min 0 time 3 2>/dev/null
-        set n 0
-        dd bs=4096 count=1 2>/dev/null | wc -c | string trim | read n
+        set got ''
+        dd bs=4096 count=1 2>/dev/null | tail -c 1 | od -An -tx1 | string trim | read got
+        test -n "$got"; and set last $got
     end
+    contains -- "$last" enter 0d 0a
 end
 
 function __tcz_tty_size --description 'the tty'"'"'s rows and columns, one per line; nothing (status 1) when stty cannot tell'
@@ -1970,9 +1972,13 @@ function __tcz_landing --argument-names mode client --description 'the landing a
     set -l hold 0                     # 1 after a move: repaint the list only until input is quiet
     set -l depth                      # how far the gray rows are opened: empty, --open or --all; until the app restarts
     set -l shown                      # the targets listed when a gray row was opened, to find the first revealed row
-    set -l settle 1                   # only moves act until a quiet second after the first paint, 2 s at most
+    # The settle window: typed-ahead text can still arrive just after the first paint. Over on one quiet second, the
+    # first key taken, or text that ended in its Return.
+    # - 1: a key other than a move waits 0.3 s to show it came alone
+    # - 2: the same, and text came without its Return: the next lone Enter is that Return
+    # - 0: over
+    set -l settle 1
     test $mode = switch; and set settle 0     # the switcher opens on a keypress: nothing was typed ahead
-    set -l settle_t0                  # the first paint, on __tcz_now_ms
     set -l xlast                      # the last x, on __tcz_now_ms: a repeat within a second is not taken
     # Idle cadence: once idle_after seconds pass with no key, refresh every idle_refresh seconds (test
     # seams; 60 and 15). `idle` counts read timeouts in deciseconds, so it never runs ahead of the clock.
@@ -2044,10 +2050,9 @@ function __tcz_landing --argument-names mode client --description 'the landing a
         set pending ''
         if test -z "$tok"
             set -l wait 30
-            test $settle -eq 1; and test -z "$settle_t0"; and set settle_t0 (__tcz_now_ms)
             if test $hold -eq 1
                 set wait 2                # 0.2 s with no key ends a hold (stty counts tenths)
-            else if test $settle -eq 1
+            else if test $settle -gt 0
                 set wait 10
             else if test $idle -ge $idle_after
                 set wait $slow
@@ -2066,9 +2071,6 @@ function __tcz_landing --argument-names mode client --description 'the landing a
                 # Any key wakes an idle tab: refresh now (project list too), then back to 3 s.
                 test $idle -ge $idle_after; and set stale 1; and set pass 0
                 set idle 0
-                # Keys that keep coming cannot hold the settle window open past 2 s. The clock is read
-                # only here and at the first paint, never on the idle path.
-                test $settle -eq 1; and test (math (__tcz_now_ms) - $settle_t0) -ge 2000; and set settle 0
             end
         end
         if not contains -- $tok timeout quiet
@@ -2083,6 +2085,7 @@ function __tcz_landing --argument-names mode client --description 'the landing a
                 dd bs=1 count=1 2>/dev/null | od -An -tx1 | string trim | read b
                 set k2 timeout
                 test -n "$b"; and set k2 other
+                test "$b" = 0d; and set k2 enter
                 if test "$b" = 0a
                     stty min 0 time 0 2>/dev/null
                     set k2 (__tcz_popup_readkey timeout)
@@ -2098,9 +2101,24 @@ function __tcz_landing --argument-names mode client --description 'the landing a
                     set k2 (__tcz_popup_readkey timeout)
                 end
                 test "$k2" = timeout; or set pending $k2
-            else if test $settle -eq 1; or test "$k2" != timeout
-                __tcz_tty_drain
-                set tok drained
+            else
+                if test $settle -gt 0; and contains -- "$k2" timeout $tok
+                    # Alone so far: typed-ahead text has more behind it, a person's key at most its own repeats.
+                    set k2 $tok
+                    while test "$k2" = "$tok"
+                        stty min 0 time 3 2>/dev/null
+                        set k2 (__tcz_popup_readkey timeout)
+                    end
+                end
+                if test "$k2" != timeout
+                    # Text without its Return keeps an open window open for it; a closed one stays closed.
+                    __tcz_tty_drain $k2; and set settle 0
+                    test $settle -gt 0; and set settle 2
+                    set tok drained
+                else
+                    test "$settle $tok" = '2 enter'; and set tok drained
+                    set settle 0
+                end
             end
         end
         contains -- $tok up down pgup pgdn; and set hold 1

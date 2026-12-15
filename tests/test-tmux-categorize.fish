@@ -10489,7 +10489,7 @@ function __tcg_wiring --argument-names cat --description 'install the landing-on
     command tmux -L $sock set -g remain-on-exit on
     command tmux -L $sock set-hook -g pane-died "run-shell \"fish --no-config $cat pane-died '#{pane_id}' '#{session_name}'\""
 end
-function __tcg_ready --argument-names target glob --description 'poll for the chooser (<glob>), then wait out the app'"'"'s settle window: non-move input in its first second after the first paint is drained'
+function __tcg_ready --argument-names target glob --description 'poll for the chooser (<glob>), then wait out the app'"'"'s settle window, where a key other than a move waits 0.3 s before it acts'
     __tcg_screen_has $target $glob 80; or return 1
     sleep 1.5
 end
@@ -11173,10 +11173,13 @@ set -l swscr (command tmux -L $sock capture-pane -p -t "=sw:")
 set -l swcur (string match -q -- "*$__tcz_landing_frame_glyphs[5] a *[current]*" $swscr; and echo 1; or echo 0)
 set -l swesc (string match -q -- '*esc close*' $swscr; and echo 1; or echo 0)
 t "switch: the SWITCHING badge and esc close; the current session (the second general row) marked [current] with the pointer on it" "1 1 1" "$swdrawn $swesc $swcur"
-# No settle window: a move and an Enter sent together right after the first paint both act (the landing app would drain the Enter).
+# No settle window: text right after the first paint owes no Enter (the landing app would drop the one below), and a move and
+# an Enter sent together both act.
+command tmux -L $sock send-keys -t "=sw:" a b
+sleep 0.6
 command tmux -L $sock send-keys -t "=sw:" k Enter
 set -l swon (__tcg_swat $swc b)
-t "switch: no settle window -- k then Enter right after it opens move the client up to b, and the switcher exits" "b 1" "$swon $(__tcg_swgone)"
+t "switch: no settle window -- text right after it opens, then k and Enter, move the client up to b, and the switcher exits" "b 1" "$swon $(__tcg_swgone)"
 for p in $swpids; kill $p 2>/dev/null; end
 cleanup
 
@@ -11862,6 +11865,13 @@ function __tcg_room --argument-names fifo --description 'a fresh server with s1.
     command tmux -L $sock kill-session -t =0
     __tcg_kbd_client $fifo s1
 end
+function __tcg_left --argument-names landing tries --description 'poll (0.1 s steps) until =<landing> is gone; print __tcg_where'
+    for i in (seq $tries)
+        command tmux -L $sock has-session -t "=$landing" 2>/dev/null; or break
+        sleep 0.1
+    end
+    __tcg_where $landing
+end
 function __tcg_at --argument-names landing --description 'the session the landing pointer is on'
     command tmux -L $sock capture-pane -p -t "=$landing:" | string match -rg "$__tcz_landing_frame_glyphs[5] (s[0-9])"
 end
@@ -11926,26 +11936,106 @@ t "typeahead: j then cd + CR in one burst moves one row and nothing else" "$tye 
 for p in $typids; kill $p 2>/dev/null; end
 cleanup
 
-# The settle window: lone keys typed in several chunks during the app's first second are drained, even ones that would act.
-fresh_server
-__tcg_kbd_client $tyk 0
+# The settle window, the app's first second (t0 = the first paint): a key other than a move waits until 0.3 s pass
+# with nothing behind it, then acts. Its own repeat is the same key.
+for typ in 'a lone d' 'd twice, 0.15 s apart,'
+    __tcg_room $tyk
+    set -l typids (jobs -p)
+    set -l tyc (__tcz_landing_new (__tcg_client_on s1))
+    __tcg_screen_has "=$tyc:" '*d detach*' 80 >/dev/null
+    sleep 0.3
+    __tcg_type $tyk d
+    test "$typ" = 'a lone d'; or begin; sleep 0.15; __tcg_type $tyk d; end
+    set -l tycw (__tcg_left $tyc 15)
+    t "typeahead: $typ typed 0.3 s after the first paint detaches the tab within 1.5 s" " 0" "$tycw"
+    for p in $typids; kill $p 2>/dev/null; end
+    cleanup
+end
+
+# Text in chunks under 0.3 s apart is one burst, even with the d alone in its chunk.
+__tcg_room $tyk
 set -l typids (jobs -p)
-set -l tyc (__tcz_landing_new (__tcg_client_on 0))
+set -l tyc (__tcz_landing_new (__tcg_client_on s1))
 __tcg_screen_has "=$tyc:" '*d detach*' 80 >/dev/null
-__tcg_type $tyk c; sleep 0.3
-__tcg_type $tyk d; sleep 0.3
-__tcg_type $tyk '\r'; sleep 1
+for chunk in c d ' "/Us' 'ers/x"' '\r'
+    __tcg_type $tyk $chunk; sleep 0.15
+end
+sleep 1
 set -l tycw (__tcg_where $tyc)
-t "typeahead: lone keys typed in the first second (c, d, CR) are drained" "$tyc 1" "$tycw"
-sleep 1.5
-__tcg_type $tyk d
-__tcg_wait_detached
-set -l tycw2 (__tcg_where $tyc)
-t "typeahead (non-regression): after a quiet second the settle window ends and a lone d detaches" " 0" "$tycw2"
+t "typeahead: cd \"<dir>\" + Enter in chunks 0.15 s apart in the settle window leaves the tab on its landing" "$tyc 1" "$tycw"
 for p in $typids; kill $p 2>/dev/null; end
 cleanup
 
-# Moves act in the settle window (one step per frame); every other key is still drained. t0 = the first paint.
+# A burst that ends in its Return is over, and the window with it: a lone Enter right after opens the row.
+# d + CR: the Return is the key read past the d, so nothing is left to drain.
+for line in 'cd "/Users/x"\r' 'd\r'
+    __tcg_room $tyk
+    set -l typids (jobs -p)
+    set -l tyc (__tcz_landing_new (__tcg_client_on s1))
+    __tcg_screen_has "=$tyc:" '*d detach*' 80 >/dev/null
+    __tcg_type $tyk $line; sleep 0.6
+    set -l tycw (__tcg_where $tyc)
+    __tcg_type $tyk '\r'
+    set -l tycw2 (__tcg_left $tyc 30)
+    t "typeahead: $line in the settle window leaves the tab on its landing; the lone Enter 0.6 s later opens the selected row" "$tyc 1 s1 0" "$tycw $tycw2"
+    for p in $typids; kill $p 2>/dev/null; end
+    cleanup
+end
+
+# A burst that does not end in its Return -- one in the middle is not the end -- leaves the window open: the next
+# lone Enter is that Return, dropped once.
+for line in 'cd "/Users/x"' 'cd x\rfoo' 'd\rfoo'
+    __tcg_room $tyk
+    set -l typids (jobs -p)
+    set -l tyc (__tcz_landing_new (__tcg_client_on s1))
+    __tcg_screen_has "=$tyc:" '*d detach*' 80 >/dev/null
+    __tcg_type $tyk $line; sleep 0.7
+    __tcg_type $tyk '\r'; sleep 0.8
+    set -l tycw (__tcg_where $tyc)
+    __tcg_type $tyk '\r'
+    set -l tycw2 (__tcg_left $tyc 30)
+    t "typeahead: $line in the settle window, a lone Enter 0.7 s later: the tab is still on its landing" "$tyc 1" "$tycw"
+    t "typeahead: ... and the next lone Enter opens the selected row" "s1 0" "$tycw2"
+    for p in $typids; kill $p 2>/dev/null; end
+    cleanup
+end
+
+# A quiet second ends the window, and an Enter still owed by a burst in it is forgotten.
+__tcg_room $tyk
+set -l typids (jobs -p)
+set -l tyc (__tcz_landing_new (__tcg_client_on s1))
+__tcg_screen_has "=$tyc:" '*d detach*' 80 >/dev/null
+__tcg_type $tyk 'cd x'; sleep 2.5
+set -l tycw (__tcg_where $tyc)
+__tcg_type $tyk '\r'
+set -l tycw2 (__tcg_left $tyc 30)
+t "typeahead (non-regression): a burst in the settle window, then 2.5 s of quiet: the window is over and a lone Enter opens the selected row" "$tyc 1 s1 0" "$tycw $tycw2"
+for p in $typids; kill $p 2>/dev/null; end
+cleanup
+
+# Once the window is over a burst does not reopen it and owes no Enter. It is over after a quiet second, or with the
+# first key taken (c, which does nothing).
+for first in '' c
+    __tcg_room $tyk
+    set -l typids (jobs -p)
+    set -l tyc (__tcz_landing_new (__tcg_client_on s1))
+    if test -z "$first"
+        __tcg_ready "=$tyc:" '*d detach*'
+    else
+        __tcg_screen_has "=$tyc:" '*d detach*' 80 >/dev/null
+        __tcg_type $tyk $first; sleep 0.6
+    end
+    __tcg_type $tyk ab; sleep 0.6
+    set -l tycw (__tcg_where $tyc)
+    __tcg_type $tyk '\r'
+    set -l tycw2 (__tcg_left $tyc 30)
+    set -l how "a quiet second"; test -n "$first"; and set how "the first key taken"
+    t "typeahead: a burst after the settle window ($how ended it), then a lone Enter 0.6 s later: the selected row opens" "$tyc 1 s1 0" "$tycw $tycw2"
+    for p in $typids; kill $p 2>/dev/null; end
+    cleanup
+end
+
+# Moves act in the settle window at once (one step per frame). t0 = the first paint.
 # Tapped: Down at +0.1 s and +0.35 s moves the pointer two rows.
 __tcg_room $tyk
 set -l typids (jobs -p)
@@ -11978,17 +12068,31 @@ t "typeahead: a held Down in the settle window moves the pointer while it is hel
 for p in $typids; kill $p 2>/dev/null; end
 cleanup
 
-# A move does not end the window: Down at +0.1 s, then a lone CR at +0.5 s is drained.
+# A lone Enter after a move in the window acts: Down at +0.1 s, CR at +0.5 s.
 __tcg_room $tyk
 set -l typids (jobs -p)
 set -l tys (__tcz_landing_new (__tcg_client_on s1))
 __tcg_screen_has "=$tys:" "*$__tcz_landing_frame_glyphs[5] s1*" 80 >/dev/null
 sleep 0.1
 __tcg_type $tyk '\e[B'; sleep 0.4
-__tcg_type $tyk '\r'; sleep 1
+__tcg_type $tyk '\r'
+set -l tysw (__tcg_left $tys 30)
+t "typeahead: Down, then a lone Enter at +0.5 s, opens s2 in the settle window" "s2 0" "$tysw"
+for p in $typids; kill $p 2>/dev/null; end
+cleanup
+
+# A move does not end the window: a d at +0.5 s still waits, and the text 0.15 s behind it makes it text.
+__tcg_room $tyk
+set -l typids (jobs -p)
+set -l tys (__tcz_landing_new (__tcg_client_on s1))
+__tcg_screen_has "=$tys:" "*$__tcz_landing_frame_glyphs[5] s1*" 80 >/dev/null
+sleep 0.1
+__tcg_type $tyk '\e[B'; sleep 0.4
+__tcg_type $tyk d; sleep 0.15
+__tcg_type $tyk 'x\r'; sleep 1
 set -l tysw (__tcg_where $tys)
 set -l tysp (__tcg_at $tys)
-t "typeahead: a move in the settle window does not end it: a lone CR at +0.5 s is drained, the pointer stays on s2" "$tys 1 s2" "$tysw $tysp"
+t "typeahead: a move in the settle window does not end it: d at +0.5 s with text 0.15 s behind it is drained, the pointer stays on s2" "$tys 1 s2" "$tysw $tysp"
 for p in $typids; kill $p 2>/dev/null; end
 cleanup
 
@@ -12045,25 +12149,6 @@ for i in (seq 30)
 end
 set -l tygw (__tcg_where $tyg)
 t "typeahead: CR LF is one Enter: the tab moves to the selected row and its landing goes" "0 0" "$tygw"
-for p in $typids; kill $p 2>/dev/null; end
-cleanup
-
-# The settle window closes 2 s after the first paint even while keys keep coming: lone d taps at +0.3, +0.9
-# and +1.5 s are drained (gaps under a second), the one at +2.3 s acts.
-__tcg_room $tyk
-set -l typids (jobs -p)
-set -l tyh (__tcz_landing_new (__tcg_client_on s1))
-__tcg_screen_has "=$tyh:" "*$__tcz_landing_frame_glyphs[5] s1*" 80 >/dev/null
-sleep 0.3
-__tcg_type $tyk d; sleep 0.6
-__tcg_type $tyk d; sleep 0.6
-__tcg_type $tyk d; sleep 0.8
-set -l tyhmid (__tcg_where $tyh)
-__tcg_type $tyk d
-__tcg_wait_detached
-set -l tyhend (__tcg_where $tyh)
-t "typeahead: lone d taps below 2 s are drained, so the tab is still on its landing after the third" "$tyh 1" "$tyhmid"
-t "typeahead: the settle window ends 2 s after the first paint even while keys keep coming, so the d at +2.3 s detaches" " 0" "$tyhend"
 for p in $typids; kill $p 2>/dev/null; end
 rm -f $tyk
 cleanup
@@ -12134,7 +12219,7 @@ t "switch: the popup opened by a bind serves the client that pressed it, not the
 for p in $bkpids; kill $p 2>/dev/null; end
 rm -f $bkconf $bkf
 cleanup
-functions -e __tcg_kbd_client __tcg_type __tcg_where __tcg_room __tcg_at
+functions -e __tcg_kbd_client __tcg_type __tcg_where __tcg_room __tcg_left __tcg_at
 functions -e __tcg_swroom __tcg_swstart __tcg_swat __tcg_swgone
 
 # --- idle: a landing idle past its threshold refreshes on the slow cadence ---
