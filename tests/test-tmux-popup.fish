@@ -261,6 +261,16 @@ set -l fn1 (__tcz_landing_find neu -- $fnm)
 set -l fn2 (__tcz_landing_find neu -- $fnm[1..2])
 set -l fn3 (__tcz_landing_find neu -- $fnm[1] $fnm[5])
 t "search: the closest match -- a name that starts with the text (the first of two), else one with a word that does, else one that has it inside; then every match in list order" "3 1 2 3 4|2 1 2|1 1" "$fn1|$fn2|$fn3"
+# An exact name comes before all of them: the whole name, or a claude session's project.
+set -l fnn (printf 'a\tgeneral\t0\t0\tneuro-cli') (printf '/h/Neurotto\tprojects\t0\t0\tNeurotto · 1h') \
+    (printf '/h/Neuro\tprojects\t0\t0\tNeuro · 2h') (printf 'b\tclaude\t0\t0\tNeurotto · some task') (printf 'c\tclaude\t0\t0\tNeuro · some task')
+set -l fnx1 (__tcz_landing_find neuro -- $fnn[1..3])
+set -l fnx2 (__tcz_landing_find neuro -- $fnn[4..5])
+set -l fnx3 (__tcz_landing_find neuro -- $fnn[1..2])
+t "search: neuro picks the project Neuro listed after neuro-cli and Neurotto, and the session of Neuro after Neurotto's; neuro-cli only starts with it" "3 1 2 3|2 1 2|1 1 2" "$fnx1|$fnx2|$fnx3"
+set -l fnw1 (__tcz_landing_find liv -- (printf 'a\tgeneral\t0\t0\tolives') (printf 'b\tgeneral\t0\t0\ttmux-lives'))
+set -l fnw2 (__tcz_landing_find FIX -- (printf 'a\tgeneral\t0\t0\txfix') (printf 'b\tgeneral\t0\t0\ta fix'))
+t "search: a word starts after any character that is no letter or digit, case ignored" "2 1 2|2 1 2" "$fnw1|$fnw2"
 set -l fn4 (__tcz_landing_find NEURO -- $fnm)
 set -l fn5 (__tcz_landing_find 'fix n' -- $fnm)
 t "search: case is ignored, and a space in the text is a space in the name" "3 1 2 3|2 2" "$fn4|$fn5"
@@ -297,6 +307,8 @@ set -l mkcurwant (printf '\e[38;5;179m❯\e[39m \e[38;5;179mtm%sux-l%s\e[38;5;17
 t "search row: the current session -- back to its yellow after the match" "$mkcurwant" "$mkcur"
 set -l mkall (__tcz_popup_list_row 40 0 '' (printf 'b\tgeneral\t0\t0\tbanana') an)
 t "search row: every occurrence is marked" "b$mk""an$me$mk""an$me""a" (string match -rg '(b.*a) ' -- "$mkall" | string trim)
+set -l mkdot (__tcz_popup_list_row 40 0 '' (printf 'b\tgeneral\t0\t0\ta.b') .)
+t "search row: regex characters are themselves -- only the dot of a.b is marked" "a$mk.$me""b" (string match -rg '(a.*b) ' -- "$mkdot" | string trim)
 set -l mksel (__tcz_popup_list_row 40 1 '' "$pkrow" ux-l)
 set -l mkselbase (__tcz_popup_list_row 40 1 '' "$pkrow")
 set -l mkselhas (string match -q -- "*tm$mk""ux-l$me*" "$mksel"; and echo 1; or echo 0)
@@ -490,6 +502,9 @@ set -l sm3 (__tcz_popup_frame 11 20 0 8 '' 203 -- $SCM)
 set -l smbuilds (count < $LLREC)
 t "frame: a search marks the matches in the window, the pointer's among them (rows 1 and 10-12 match: the top window shows 1, the bottom one 10-12)" "$__tcz_landing_frame_glyphs[5] row1|row2|row10;row11;$__tcz_landing_frame_glyphs[5] row12" "$(__tcp_marked $sm1)|$(__tcp_marked $sm2)|$(__tcp_marked $sm3)"
 t "frame: typing redraws the pointer's row and the matches on screen; the list is built once" "s1,s1,s2 1" "$smdrawn $smbuilds"
+set -g __tcz_lp_find row7; set -g __tcz_lp_hits 7
+set -l sm5 (__tcz_popup_frame 0 20 0 8 '' 203 -- $SCM)
+t "frame: a match on the window's last line is marked" "1 row7" "$(string match -q '*row7*' -- "$sm5[8]"; and echo 1; or echo 0) $(__tcp_marked $sm5)"
 set -e __tcz_lp_find; set -e __tcz_lp_hits
 set -l sm4 (__tcz_popup_frame 11 20 0 8 '' 203 -- $SCM)
 t "frame: once the search is over nothing is marked" "8 " "$(count $sm4) $(__tcp_marked $sm4)"
@@ -645,7 +660,7 @@ set -l sp2rc $status
 set -g __tcz_lp_find gq; set -g __tcz_lp_hits
 __tcz_landing_paint 1 30 100 0 switch '' -- $BM > /dev/null
 set -l sp3 $__tcz_pe_prev[2]
-t "paint: a search on the legend's row -- nothing typed yet, no count" " LANDING   search     ⏎ open    ↑↓ next   esc cancel" (vis $sp0)
+t "paint: a search on the legend's row -- nothing typed yet, no count, and only esc does something" " LANDING   search     esc cancel" (vis $sp0)
 t "paint: ... the text, which match the pointer is on, of how many" " LANDING   search g   2 of 2   ⏎ open    ↑↓ next   esc cancel" (vis $sp1)
 t "paint: ... no match, when only esc does something" " SWITCHING   search gq   no match   esc cancel" (vis $sp3)
 t "paint: ... the text in bold with a block cursor, no match in bold orange" "1 1" "$(string match -q -- (printf '*\e[1mg\e[7m \e[0m')'*' $sp1; and echo 1; or echo 0) $(string match -q -- (printf '*\e[1;38;5;208mno match\e[0m')'*' $sp3; and echo 1; or echo 0)"
@@ -784,6 +799,19 @@ for b in '\x7f' '\x08' '\e[A' '\e[B' '\eOA' '\r' '\e' '\t' ''
     set -a rkt (printf $b | __tcz_popup_readkey text 2>/dev/null)
 end
 t "readkey text: DEL and BS are back; the arrows, Return, Esc and Tab keep their tokens; an empty read is timeout" "back back up down up enter cancel tab timeout" "$rkt"
+# A sequence no token stands for is read to its end: the n behind it is the next key, not ~n or ;5Dn.
+set -l rkseq
+for m in text timeout ''
+    for q in '\e[3~' '\e[H' '\e[F' '\e[1;5D' '\e[15~' '\e[5;5~' '\eOP'
+        set -a rkseq (printf "$q"n | begin; __tcz_popup_readkey $m; __tcz_popup_readkey $m; end 2>/dev/null | string join ,)
+    end
+end
+t "readkey: Delete, Home, End, Ctrl-Left, F5, Ctrl-PgUp and F1 leave nothing behind, in every mode" "$(string repeat -n 5 'other,+n ')pgup,+n other,+n $(string repeat -n 2 "$(string repeat -n 5 'other,n ')pgup,n other,n " | string trim -r)" "$rkseq"
+set -l rkob
+for m in text timeout ''
+    set -a rkob (printf '\e\x7f' | __tcz_popup_readkey $m 2>/dev/null)
+end
+t "readkey: Option-Backspace is back in text mode, cancel elsewhere" "back cancel cancel" "$rkob"
 set -l rkto
 for b in '\x7f' s n ''
     set -a rkto (printf $b | __tcz_popup_readkey timeout 2>/dev/null)

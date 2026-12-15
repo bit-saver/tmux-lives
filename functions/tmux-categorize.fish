@@ -20,6 +20,8 @@ set -g __tcz_landing_groups projects workspace work other
 set -g __tcz_landing_fold_categories older inactive
 # The row categories with no session behind them: an idle project's group, or a row that folds projects away.
 set -g __tcz_landing_idle_categories $__tcz_landing_groups $__tcz_landing_fold_categories
+# The chooser's search text stops at this many characters; the rest of a paste is drained.
+set -g __tcz_landing_find_max 40
 # The landing frame's glyphs: the header line, its junction over the divider, the divider and the top line, drawn in
 # the mode color, then the pointer, drawn in its section's color. The first three are eighth blocks; for a terminal
 # that lacks them, ─ ┬ │ draw the same frame.
@@ -1774,7 +1776,7 @@ function __tcz_landing_model --argument-names self --description '__tcz_landing_
     test $nold -gt 0; and printf 'older\tolder\t0\t%s\t▸ older (%s)\n' $nold $nold
 end
 
-function __tcz_landing_find --argument-names text --description 'pure: __tcz_landing_find <text> -- <model lines>: the rows whose name has <text> in it, case ignored: the closest one'"'"'s number, then every match'"'"'s in list order; nothing when none has. Closest: the name starts with it, else a word of it does, else it is anywhere; the first row among equals.'
+function __tcz_landing_find --argument-names text --description 'pure: __tcz_landing_find <text> -- <model lines>: the rows whose name has <text> in it, case ignored: the closest one'"'"'s number, then every match'"'"'s in list order; nothing when none has. Closest: the name, or a session'"'"'s project, is <text>, else the name starts with it, else a word of it does, else it is anywhere; the first row among equals.'
     test -n "$text"; or return 1
     set -l re (string escape --style=regex -- "$text")
     set -l best; set -l rank 9; set -l hits; set -l i 0
@@ -1789,6 +1791,7 @@ function __tcz_landing_find --argument-names text --description 'pure: __tcz_lan
         set -l r 3
         string match -qri -- "(^|[^[:alnum:]])$re" "$name"; and set r 2
         string match -qri -- "^$re" "$name"; and set r 1
+        string match -qri -- "^$re( · |\$)" "$name"; and set r 0
         test $r -lt $rank; and set best $i; and set rank $r
     end
     test -n "$best"; or return 1
@@ -1867,7 +1870,7 @@ function __tcz_landing_start --argument-names folder how client --description 's
     return 1
 end
 
-function __tcz_landing_paint --description '__tcz_landing_paint <sel> <rows> <cols> <hold> <mode> <current> -- <model lines...>: paint the header (SWITCHING when <mode> is switch, else LANDING) and frame, through the diff emitter. A notice (__tcz_lp_note) replaces badge and legend, a search (__tcz_lp_find, __tcz_lp_hits) the legend. <hold> = 1: a held move, the preview kept. <current>: the session marked [current]. Returns 1 when nothing shown changed.'
+function __tcz_landing_paint --description '__tcz_landing_paint <sel> <rows> <cols> <hold> <mode> <current> -- <model lines...>: diff-paint the header (SWITCHING when <mode> is switch, else LANDING) and frame. A notice (__tcz_lp_note) replaces badge and legend, a search (__tcz_lp_find, __tcz_lp_hits) the legend. <hold> = 1: a held move, the preview kept. <current>: the session marked [current]. Returns 1 when nothing shown changed.'
     set -l sel $argv[1]; set -l rows $argv[2]; set -l cols $argv[3]; set -l hold $argv[4]
     set -l mode $argv[5]; set -l current $argv[6]
     set -e argv[1..7]
@@ -1906,12 +1909,13 @@ function __tcz_landing_paint --description '__tcz_landing_paint <sel> <rows> <co
     if test -n "$find"
         # A search: the text with a block cursor, which match the pointer is on (0: none), of how many, and the keys that work.
         set -l MUT (__tcz_theme muted); set -l RST (__tcz_theme reset)
-        set keys '⏎' open '↑↓' next esc cancel
+        set keys esc cancel
         set -l at ''
         if set -q __tcz_lp_hits[1]
+            set keys '⏎' open '↑↓' next esc cancel
             set at "  $MUT"(contains -i -- (math $sel + 1) $__tcz_lp_hits; or echo 0)" of "(count $__tcz_lp_hits)"$RST"
         else if test -n "$__tcz_lp_find"
-            set at (printf '  \e[1;38;5;208mno match\e[0m'); set keys esc cancel
+            set at (printf '  \e[1;38;5;208mno match\e[0m')
         end
         set badge "$badge  $MUT""search$RST "(printf '\e[1m%s\e[7m \e[0m' "$__tcz_lp_find")"$at  "
     end
@@ -2007,16 +2011,17 @@ function __tcz_landing --argument-names mode client --description 'the landing a
     set -l model; set -l disc; set -l sel 0; set -l size ''
     set -l stale 1                    # re-snapshot on the next turn
     set -l pass 0                     # 0 = the idle-project list is due
-    set -l pending ''                 # a key the held-key drain read past
+    set -l pending ''                 # a key already read: past a held move, or at the first paint
     set -l hold 0                     # 1 after a move or a search's text: repaint the list only until input is quiet
     set -l depth                      # how far the gray rows are opened: empty, --open or --all; until the app restarts
     set -l shown                      # the targets listed when a gray row was opened, to find the first revealed row
     # The settle window: typed-ahead text can still arrive just after the first paint. Over on one quiet second, the
-    # first key taken, or text that ended in its Return.
+    # first key that acts, or text that ended in its Return.
+    # - 3: the page is not drawn yet
     # - 1: a key other than a move waits 0.3 s to show it came alone
     # - 2: the same, and text came without its Return: the next lone Enter is that Return
     # - 0: over
-    set -l settle 1
+    set -l settle 3
     test $mode = switch; and set settle 0     # the switcher opens on a keypress: nothing was typed ahead
     set -l back; set -l backsel 0; set -l backdepth  # $model, $sel and $depth when a search opened: Esc puts them back
     set -l xlast                      # the last x, on __tcz_now_ms: a repeat within a second is not taken
@@ -2088,6 +2093,16 @@ function __tcz_landing --argument-names mode client --description 'the landing a
             set -g __tcz_pe_force 1
         end
         __tcz_landing_paint $sel $rows $cols $hold $mode "$current" -- $model
+        if test $settle -eq 3
+            # An Enter already waiting at the first paint was typed before anybody saw a row: it opens none.
+            set settle 1
+            set pending enter
+            while test "$pending" = enter
+                stty min 0 time 0 2>/dev/null
+                set pending (__tcz_popup_readkey timeout)
+            end
+            test "$pending" = timeout; and set pending ''
+        end
         set -l rkmode timeout
         set -q __tcz_lp_find; and set rkmode text
         set -l tok $pending
@@ -2118,13 +2133,17 @@ function __tcz_landing --argument-names mode client --description 'the landing a
             end
         end
         if set -q __tcz_lp_find; and not contains -- $tok timeout quiet up down
-            # A search takes all the text that is queued, then acts on the key read past it.
+            # A search takes all the text that is queued, up to its limit, then acts on the key read past it.
             set -l was "$__tcz_lp_find"
             while string match -q -- '+*' "$tok"; or test "$tok" = back
                 if test "$tok" = back
                     set __tcz_lp_find (string sub -e -1 -- "$__tcz_lp_find")
-                else
+                else if test (string length -- "$__tcz_lp_find") -lt $__tcz_landing_find_max
                     set __tcz_lp_find "$__tcz_lp_find"(string sub -s 2 -- "$tok")
+                else
+                    __tcz_tty_drain
+                    set tok drained
+                    break
                 end
                 stty min 0 time 0 2>/dev/null
                 set tok (__tcz_popup_readkey text)
@@ -2137,8 +2156,7 @@ function __tcz_landing --argument-names mode client --description 'the landing a
                 set hold 1
             end
             # Enter opens the row under the pointer only when it matches what was typed.
-            test "$tok" = enter; and test -n "$__tcz_lp_find"; and not contains -- (math $sel + 1) $__tcz_lp_hits
-            and set tok drained
+            test "$tok" = enter; and not contains -- (math $sel + 1) $__tcz_lp_hits; and set tok drained
             if contains -- $tok enter cancel
                 # Either ends the search. Esc also puts the old list and pointer back, for the refresh to find that row again.
                 set -e __tcz_lp_find __tcz_lp_hits
@@ -2165,19 +2183,10 @@ function __tcz_landing --argument-names mode client --description 'the landing a
             # types `cd "<dir>"` + Enter into every new tab): drain it all, act on none. Not s: it only opens
             # the search, and what is queued behind it is the search's text.
             stty min 0 time 0 2>/dev/null
-            set -l k2
-            if test "$tok" = enter
-                # CR LF is one Return: an LF right behind the Enter is part of it, not a burst.
-                set -l b ''
-                dd bs=1 count=1 2>/dev/null | od -An -tx1 | string trim | read b
-                set k2 timeout
-                test -n "$b"; and set k2 other
-                test "$b" = 0d; and set k2 enter
-                if test "$b" = 0a
-                    stty min 0 time 0 2>/dev/null
-                    set k2 (__tcz_popup_readkey timeout)
-                end
-            else
+            set -l k2 (__tcz_popup_readkey timeout)
+            if test "$tok $k2" = 'enter enter'
+                # CR LF is one Return, not a burst. The tty turns a CR into an LF, so it reads as two Enters.
+                stty min 0 time 0 2>/dev/null
                 set k2 (__tcz_popup_readkey timeout)
             end
             if test $settle -gt 0; and contains -- "$k2" timeout $tok
@@ -2194,8 +2203,9 @@ function __tcz_landing --argument-names mode client --description 'the landing a
                 test $settle -gt 0; and set settle 2
                 set tok drained
             else
-                test "$settle $tok" = '2 enter'; and set tok drained
-                set settle 0
+                test "$settle $tok" = '2 enter'; and set tok drained; and set settle 0
+                # Only a key that acts ends the window: a lone c can be the start of a cd.
+                contains -- $tok enter r n d kill; and set settle 0
             end
         end
         contains -- $tok up down pgup pgdn s; and set hold 1
@@ -2697,7 +2707,7 @@ function __tcz_popup_readkey --argument-names mode --description 'read one keyst
         case 6c; echo right; return                 # l
         case 76; echo v; return                      # v (cap-picker: cycle vividness)
         case 77; echo w; return                      # w (cap-picker: toggle wheel)
-        case 73; echo s; return                      # s (theme-picker: chroma shape)
+        case 73; echo s; return                      # s (landing: search; theme-picker: chroma shape)
         case 65; echo e; return                      # e (theme-picker: hue ease)
         case 62; echo b; return                      # b (theme-picker: set seed)
         case 74; echo t; return                      # t (theme-picker: typed hex, from edit mode)
@@ -2728,14 +2738,14 @@ function __tcz_popup_readkey --argument-names mode --description 'read one keyst
         set -l b2 ''
         dd bs=1 count=1 2>/dev/null | od -An -tx1 | string trim | read b2
         set -l b3 ''
-        set -l b4 ''
         if test "$b2" = 5b; or test "$b2" = 4f       # [ or O
             dd bs=1 count=1 2>/dev/null | od -An -tx1 | string trim | read b3
-            # PgUp/PgDn are ESC [ 5 ~ / ESC [ 6 ~ — consume the trailing '~' HERE,
-            # while the tty is still non-blocking. Restoring stty first and then
-            # reading would block forever when the byte is absent.
-            if test "$b3" = 35; or test "$b3" = 36
-                dd bs=1 count=1 2>/dev/null | od -An -tx1 | string trim | read b4
+            # A longer sequence (5~ PgUp, 3~ Delete, 1;5D Ctrl-Left) runs through bytes 20-3f to a final one:
+            # read it all HERE, while the tty is still non-blocking, or its tail is the next key. Restoring
+            # stty first and then reading would block forever when a byte is absent.
+            set -l bn $b3
+            while string match -qr '^[23]' -- "$bn"
+                dd bs=1 count=1 2>/dev/null | od -An -tx1 | string trim | read bn
             end
         end
         stty min 1 time 0 2>/dev/null
@@ -2750,6 +2760,7 @@ function __tcz_popup_readkey --argument-names mode --description 'read one keyst
             end
             echo other; return
         end
+        test "$mode $b2" = 'text 7f'; and echo back; and return     # Option-Backspace
         echo cancel; return                          # bare ESC
     end
     echo other
@@ -2802,7 +2813,7 @@ function __tcz_popup_list_memo --argument-names listw current --description '__t
     set -g __tcz_pf_lkey "$key"
 end
 
-function __tcz_popup_frame --description '__tcz_popup_frame <sel> <listw> <prevw> <rows> <current> <color> -- <model lines...>: <rows> lines, each ending in erase-to-EOL, the divider in 256-color <color>. An overflowing list scrolls only to keep the selection in view (the window top persists in __tcz_pd_top). A search (__tcz_lp_find, __tcz_lp_hits) is marked in its rows. __tcz_pf_keep = 1: the last preview column again, if its size still matches.'
+function __tcz_popup_frame --description '__tcz_popup_frame <sel> <listw> <prevw> <rows> <current> <color> -- <model lines...>: <rows> lines, each ending in erase-to-EOL, the divider in 256-color <color>. An overflowing list scrolls only to keep the selection in view (its top line: __tcz_pd_top). A search (__tcz_lp_find, __tcz_lp_hits) is marked in its rows. __tcz_pf_keep = 1: the last preview column again, if its size still matches.'
     set -l sel $argv[1]; set -l listw $argv[2]; set -l prevw $argv[3]; set -l rows $argv[4]; set -l current $argv[5]
     set -l color $argv[6]
     set -e argv[1..7]                  # argv[7] is the literal '--' separator

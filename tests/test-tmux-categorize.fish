@@ -11935,16 +11935,42 @@ t "typeahead: j then cd + CR in one burst moves one row and nothing else" "$tye 
 for p in $typids; kill $p 2>/dev/null; end
 cleanup
 
+# Keys waiting when the page is first drawn (an exit typed with one Enter too many): an Enter opens no row, since
+# nobody had seen it; n still acts. They are typed while the app is starting.
+for line in '\r\r' n
+    __tcg_room $tyk
+    set -l typids (jobs -p)
+    set -l tyc (__tcz_landing_new (__tcg_client_on s1))
+    __tcg_type $tyk $line
+    set -l tyearly (__tcg_screen_has "=$tyc:" '*d detach*' 1; and echo 0; or echo 1)
+    __tcg_screen_has "=$tyc:" '*d detach*' 80 >/dev/null
+    sleep 0.6
+    if test $line = n
+        set -l tycw (__tcg_left $tyc 30)
+        t "typeahead (non-regression): n typed before the first paint starts a shell" "1 gen-1 0" "$tyearly $tycw"
+    else
+        set -l tycw (__tcg_where $tyc)
+        __tcg_type $tyk '\r'
+        set -l tycw2 (__tcg_left $tyc 30)
+        t "typeahead: two Enters typed before the first paint leave the tab on its landing; a lone one 0.6 s after it opens the selected row" "1 $tyc 1 s1 0" "$tyearly $tycw $tycw2"
+    end
+    for p in $typids; kill $p 2>/dev/null; end
+    cleanup
+end
+
 # The settle window, the app's first second (t0 = the first paint): a key other than a move waits until 0.3 s pass
 # with nothing behind it, then acts. Its own repeat is the same key.
-for typ in 'a lone d' 'd twice, 0.15 s apart,'
+for typ in 'a lone d' 'd twice, 0.15 s apart,' 'd twice in one write,'
     __tcg_room $tyk
     set -l typids (jobs -p)
     set -l tyc (__tcz_landing_new (__tcg_client_on s1))
     __tcg_screen_has "=$tyc:" '*d detach*' 80 >/dev/null
     sleep 0.3
-    __tcg_type $tyk d
-    test "$typ" = 'a lone d'; or begin; sleep 0.15; __tcg_type $tyk d; end
+    switch $typ
+        case 'a lone d'; __tcg_type $tyk d
+        case '*apart,'; __tcg_type $tyk d; sleep 0.15; __tcg_type $tyk d
+        case '*write,'; __tcg_type $tyk dd
+    end
     set -l tycw (__tcg_left $tyc 15)
     t "typeahead: $typ typed 0.3 s after the first paint detaches the tab within 1.5 s" " 0" "$tycw"
     for p in $typids; kill $p 2>/dev/null; end
@@ -12012,9 +12038,22 @@ t "typeahead (non-regression): a burst in the settle window, then 2.5 s of quiet
 for p in $typids; kill $p 2>/dev/null; end
 cleanup
 
+# A lone key with no meaning here does not end the window: the line in chunks 0.4 s apart, a lone c first, opens nothing.
+__tcg_room $tyk
+set -l typids (jobs -p)
+set -l tyc (__tcz_landing_new (__tcg_client_on s1))
+__tcg_screen_has "=$tyc:" '*d detach*' 80 >/dev/null
+__tcg_type $tyk c; sleep 0.4
+__tcg_type $tyk 'd "/Users/x"'; sleep 0.4
+__tcg_type $tyk '\r'; sleep 1
+set -l tycw (__tcg_where $tyc)
+t "typeahead: c, d \"<dir>\" and Enter 0.4 s apart from the first paint leave the tab on its landing" "$tyc 1" "$tycw"
+for p in $typids; kill $p 2>/dev/null; end
+cleanup
+
 # Once the window is over a burst does not reopen it and owes no Enter. It is over after a quiet second, or with the
-# first key taken (c, which does nothing).
-for first in '' c
+# first key that acts (x, its question answered n).
+for first in '' x
     __tcg_room $tyk
     set -l typids (jobs -p)
     set -l tyc (__tcz_landing_new (__tcg_client_on s1))
@@ -12022,13 +12061,15 @@ for first in '' c
         __tcg_ready "=$tyc:" '*d detach*'
     else
         __tcg_screen_has "=$tyc:" '*d detach*' 80 >/dev/null
-        __tcg_type $tyk $first; sleep 0.6
+        __tcg_type $tyk $first
+        __tcg_screen_has "=$tyc:" '*kill s1 ?*' 30 >/dev/null
+        __tcg_type $tyk n; sleep 0.3
     end
     __tcg_type $tyk ab; sleep 0.6
     set -l tycw (__tcg_where $tyc)
     __tcg_type $tyk '\r'
     set -l tycw2 (__tcg_left $tyc 30)
-    set -l how "a quiet second"; test -n "$first"; and set how "the first key taken"
+    set -l how "a quiet second"; test -n "$first"; and set how "the first key that acts"
     t "typeahead: a burst after the settle window ($how ended it), then a lone Enter 0.6 s later: the selected row opens" "$tyc 1 s1 0" "$tycw $tycw2"
     for p in $typids; kill $p 2>/dev/null; end
     cleanup
@@ -12253,6 +12294,28 @@ set -l fi6 (__tcg_finds $fi 'apex 1 of 1|apex')
 __tcg_type $tyk '\e'
 set -l fi7 (__tcg_finds $fi '-|▸ inactive (2)')
 t "search: started on the inactive row, Esc goes back to it" "-|▸ inactive (2), apex 1 of 1|apex, -|▸ inactive (2)" "$fi5, $fi6, $fi7"
+# - Enter with nothing typed does nothing: the pointer is on a row the search has just listed
+set -l fin (command tmux -L $sock list-sessions | count)
+__tcg_type $tyk s
+set -l fi5 (__tcg_finds $fi 'open|quokka · 1h')
+__tcg_type $tyk '\r'; sleep 0.8
+set -l fi6 (__tcg_finds $fi 'open|quokka · 1h')
+set -l fi6w (__tcg_where $fi)
+set -l fi6n (command tmux -L $sock list-sessions | count)
+t "search: s on the inactive row, then Enter with nothing typed: no session starts, the tab stays, the search is open" "open|quokka · 1h, open|quokka · 1h, $fi 1, $fin" "$fi5, $fi6, $fi6w, $fi6n"
+# - a long paste: 40 characters are kept, the rest is drained, and Esc acts at once
+__tcg_type $tyk (string repeat -n 200 q)
+set -l fipaste
+for i in (seq 30)
+    set fipaste (command tmux -L $sock capture-pane -p -t "=$fi:" 2>/dev/null | string match -rg '^ LANDING   search (q+) +no match')
+    test -n "$fipaste"; and break
+    sleep 0.1
+end
+set -l fit0 (__tcz_now_ms)
+__tcg_type $tyk '\e'
+set -l fi7 (__tcg_finds $fi '-|▸ inactive (2)')
+set -l fit1 (math (__tcz_now_ms) - $fit0)
+t "search: of 200 pasted characters 40 are kept, no match still on screen; Esc acts within a second" "40 -|▸ inactive (2) 1" "$(string length -- "$fipaste") $fi7 $(test $fit1 -lt 1000; and echo 1; or echo 0)"
 # - arrows go from match to match and wrap (apex, zeta: the s rows lie between or beside them)
 __tcg_type $tyk se
 set -l fi1 (__tcg_finds $fi 'e 1 of 2|apex')
@@ -12288,6 +12351,27 @@ __tcg_finds $fi '-|▸ inactive (2)' >/dev/null
 __tcg_type $tyk 'jsze'
 set -l fi9 (__tcg_finds $fi 'ze 1 of 1|zeta')
 t "search: j then sze in one burst: the search opens behind the move with all its text" "ze 1 of 1|zeta" "$fi9"
+# - Esc goes back to the row, not to its place: s3, above zeta, goes while the search is open
+__tcg_type $tyk '\e'
+__tcg_finds $fi '-|s1' >/dev/null          # the row j had wrapped to
+__tcg_type $tyk '\e[A'
+__tcg_finds $fi '-|▸ inactive (2)' >/dev/null
+__tcg_type $tyk '\e[A'
+set -l fi1 (__tcg_finds $fi '-|zeta')
+__tcg_type $tyk sapex
+set -l fi2 (__tcg_finds $fi 'apex 1 of 1|apex')
+command tmux -L $sock kill-session -t =s3
+__tcg_type $tyk '\e'; sleep 0.8
+set -l fi3 (__tcg_finds $fi '-|zeta')
+t "search: a session above the starting row goes during the search: Esc still returns to that row" "-|zeta, apex 1 of 1|apex, -|zeta" "$fi1, $fi2, $fi3"
+# - Enter on a match that has just gone: nothing opens, and the search is over
+__tcg_type $tyk sze
+set -l fi4 (__tcg_finds $fi 'ze 1 of 1|zeta')
+command tmux -L $sock kill-session -t =zeta
+__tcg_type $tyk '\r'
+set -l filg (__tcg_screen_has "=$fi:" '*s search*d detach*' 30; and echo 1; or echo 0)
+set -l fi5w (__tcg_where $fi)
+t "search: Enter on a session that has just gone brings the legend back, the tab where it was" "ze 1 of 1|zeta 1 $fi 1" "$fi4 $filg $fi5w"
 for p in $fipids; kill $p 2>/dev/null; end
 rm -rf $tmux_lives_claude_projects_dir $__tcg_fdir; rm -f $tmux_lives_project_cache $tyk
 cleanup
