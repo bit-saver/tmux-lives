@@ -11130,7 +11130,7 @@ functions -e __tcg_rk_note
 # - client C sits on session a; the app runs in its own session sw, so capture-pane and send-keys reach it
 # - a second client D attaches to b after C: the general rows read b, a, sw, so C's session is neither the first row nor the
 #   first general row, and a pointer that starts anywhere but on the current session cannot pass
-# - the clients are 100 wide: a detached session follows the attached clients' size, and at 80 columns the legend's esc close is cut
+# - the clients are 100 wide: a detached session follows the attached clients' size, and under 92 columns the legend's esc close is cut
 function __tcg_swroom --argument-names here --description 'a fresh server with <here>, b and the claude session cl, no projects; a client C on <here> (its name in __tcg_swc), then a client D on b (__tcg_swd), so b is the newest session. Both clients are background jobs.'
     fresh_server
     rm -rf $tmux_lives_claude_projects_dir; rm -f $tmux_lives_project_cache
@@ -11632,7 +11632,6 @@ set -l tkeep (test -e $tmux_lives_project_cache.keep; and echo kept; or echo swe
 set -l tcache (test -e $tmux_lives_project_cache; and echo written; or echo missing)
 t "projects: a write sweeps this cache's own stray temps and nothing else" "swept kept written" "$tstray $tkeep $tcache"
 rm -rf $pj $tmux_lives_project_cache $tmux_lives_project_cache.keep $tmux_lives_project_cache.AbC123 /tmp/tcz-tmp-proj-$fish_pid
-functions -e __tcg_conv __tcg_conv_lines
 
 # --- final fix I-1: a rename between a pane's death and its pane-died handler ---
 # A dead pane (remain-on-exit) reports an empty path, so a tick in the
@@ -12150,8 +12149,171 @@ end
 set -l tygw (__tcg_where $tyg)
 t "typeahead: CR LF is one Enter: the tab moves to the selected row and its landing goes" "0 0" "$tygw"
 for p in $typids; kill $p 2>/dev/null; end
-rm -f $tyk
 cleanup
+
+# --- search: s, then the text; the pointer goes to the closest match ---
+function __tcg_finds --argument-names session want --description 'poll (≤ 3 s) until =<session> shows <want>: "<search text and count>|<the name under the pointer>", - for no search open; print what it shows'
+    set -l got
+    for i in (seq 30)
+        set -l scr (command tmux -L $sock capture-pane -p -t "=$session:" 2>/dev/null)
+        set -l find (string match -rg '^ [A-Z]+ +search (.*?) +(?:⏎ open|esc cancel)' -- "$scr[2]" | string replace -r '   ' ' ')
+        set -l on (string match -rg '^'"$__tcz_landing_frame_glyphs[5]"' (.*?) +(?:\[|│)' -- $scr)
+        test -n "$find"; or set find (string match -q '*esc cancel*' -- "$scr[2]"; and echo open; or echo -)
+        set got "$find|$on"
+        test "$got" = "$want"; and break
+        sleep 0.1
+    end
+    echo "$got"
+end
+function __tcg_findroom --argument-names fifo --description 'a keyboard room (__tcg_room) with the sessions apex and zeta too, and two idle projects: quokka, and quagga, whose last turn is 30 days old'
+    set -l pj $tmux_lives_claude_projects_dir
+    rm -rf $pj $__tcg_fdir; rm -f $tmux_lives_project_cache
+    mkdir -p $pj/-k $pj/-g $__tcg_fdir/quokka $__tcg_fdir/quagga
+    __tcg_conv $pj/-k/s.jsonl $__tcg_fdir/quokka '65 minutes ago'
+    __tcg_conv $pj/-g/s.jsonl $__tcg_fdir/quagga '30 days ago'
+    __tcg_room $fifo
+    command tmux -L $sock new-session -d -s apex -c /tmp sh
+    command tmux -L $sock new-session -d -s zeta -c /tmp sh
+end
+set -g __tcg_fdir /tmp/tcz-find-$fish_pid
+
+# In the first second s opens the search at once: text 0.15 s behind it would make any other key a burst.
+__tcg_findroom $tyk
+set -l fipids (jobs -p)
+set -l fi (__tcz_landing_new (__tcg_client_on s1))
+__tcg_screen_has "=$fi:" '*d detach*' 80 >/dev/null
+sleep 0.2
+__tcg_type $tyk s; sleep 0.15; __tcg_type $tyk ze
+set -l fi1 (__tcg_finds $fi 'ze 1 of 1|zeta')
+__tcg_type $tyk '\r'
+set -l fi1w (__tcg_left $fi 30)
+t "search: s at +0.2 s, then ze, puts the pointer on zeta; Return opens it" "ze 1 of 1|zeta zeta 0" "$fi1 $fi1w"
+for p in $fipids; kill $p 2>/dev/null; end
+cleanup
+
+# ShellFish's line still opens nothing. Then the search in one burst: nothing is lost, and its Return counts.
+__tcg_findroom $tyk
+set -l fipids (jobs -p)
+set -l fi (__tcz_landing_new (__tcg_client_on s1))
+__tcg_screen_has "=$fi:" '*d detach*' 80 >/dev/null
+__tcg_type $tyk 'cd "/Users/x"\r'; sleep 1
+set -l fi1 (__tcg_finds $fi '-|s1')
+set -l fi1w (__tcg_where $fi)
+t "search (non-regression): ShellFish's cd \"<dir>\" + Enter opens no search and leaves the tab on its landing" "-|s1 $fi 1" "$fi1 $fi1w"
+__tcg_type $tyk 'sze\r'
+set -l fi2w (__tcg_left $fi 30)
+t "search: sze + Return typed as one burst opens zeta" "zeta 0" "$fi2w"
+for p in $fipids; kill $p 2>/dev/null; end
+cleanup
+
+# s ends the first second like any key taken: the Return that text before it still owed is forgotten.
+__tcg_findroom $tyk
+set -l fipids (jobs -p)
+set -l fi (__tcz_landing_new (__tcg_client_on s1))
+__tcg_screen_has "=$fi:" '*d detach*' 80 >/dev/null
+__tcg_type $tyk 'cd x'; sleep 0.6
+__tcg_type $tyk s
+set -l fi1 (__tcg_finds $fi 'open|s1')
+__tcg_type $tyk '\e'
+set -l fi2 (__tcg_finds $fi '-|s1')
+__tcg_type $tyk '\r'
+set -l fi2w (__tcg_left $fi 30)
+t "search: text without its Return in the first second, then s, Esc and a lone Return: the selected row opens" "open|s1 -|s1 s1 0" "$fi1 $fi2 $fi2w"
+for p in $fipids; kill $p 2>/dev/null; end
+cleanup
+
+# One landing from here on, after its first second.
+__tcg_findroom $tyk
+set -l fipids (jobs -p)
+set -l fi (__tcz_landing_new (__tcg_client_on s1))
+__tcg_ready "=$fi:" '*▸ inactive (2)*'
+# - every idle project takes part, the old one too; Backspace; Esc puts the pointer back and folds the list
+__tcg_type $tyk j; sleep 0.4
+__tcg_type $tyk j; sleep 0.4
+set -l fistart (__tcg_finds $fi '')
+__tcg_type $tyk s
+set -l fi0 (__tcg_finds $fi (string replace -- - open "$fistart"))
+__tcg_type $tyk qu
+set -l fi1 (__tcg_finds $fi 'qu 1 of 2|quokka · 1h')
+__tcg_type $tyk ag
+set -l fi2 (__tcg_finds $fi 'quag 1 of 1|quagga · 4w')
+__tcg_type $tyk '\x7f\x7f'
+set -l fi3 (__tcg_finds $fi 'qu 1 of 2|quokka · 1h')
+t "search: the folded projects are found, the one over 21 days old too, and Backspace takes letters off" "qu 1 of 2|quokka · 1h, quag 1 of 1|quagga · 4w, qu 1 of 2|quokka · 1h" "$fi1, $fi2, $fi3"
+__tcg_type $tyk '\e'
+set -l fi4 (__tcg_finds $fi "$fistart")
+set -l fifold (__tcg_screen_has "=$fi:" '*▸ inactive (2)*' 1; and echo 1; or echo 0)
+set -l fimoved (contains -- "$fistart" '-|s1' '-|'; and echo 0; or echo 1)
+t "search: opening it leaves the pointer where it was, Esc puts it back there (two rows down) and folds the list" "1 open $fistart 1" "$fimoved $(string split -f1 '|' -- "$fi0") $fi4 $fifold"
+# - the pointer started on the folded row, which is not listed while the search is open
+__tcg_type $tyk '\e[6~'
+set -l fi5 (__tcg_finds $fi '-|▸ inactive (2)')
+__tcg_type $tyk sapex
+set -l fi6 (__tcg_finds $fi 'apex 1 of 1|apex')
+__tcg_type $tyk '\e'
+set -l fi7 (__tcg_finds $fi '-|▸ inactive (2)')
+t "search: started on the inactive row, Esc goes back to it" "-|▸ inactive (2), apex 1 of 1|apex, -|▸ inactive (2)" "$fi5, $fi6, $fi7"
+# - arrows go from match to match and wrap (apex, zeta: the s rows lie between or beside them)
+__tcg_type $tyk se
+set -l fi1 (__tcg_finds $fi 'e 1 of 2|apex')
+__tcg_type $tyk '\e[B'
+set -l fi2 (__tcg_finds $fi 'e 2 of 2|zeta')
+__tcg_type $tyk '\e[B'
+set -l fi3 (__tcg_finds $fi 'e 1 of 2|apex')
+__tcg_type $tyk '\e[A'
+set -l fi4 (__tcg_finds $fi 'e 2 of 2|zeta')
+t "search: Down goes to the second match and wraps to the first, Up wraps back" "e 1 of 2|apex, e 2 of 2|zeta, e 1 of 2|apex, e 2 of 2|zeta" "$fi1, $fi2, $fi3, $fi4"
+# - a page key does nothing; a refresh keeps the pointer on its row and matches again (aeon is a third match)
+__tcg_type $tyk '\e[5~'; sleep 0.4
+command tmux -L $sock new-session -d -s aeon -c /tmp sh
+set -l fi5
+for i in (seq 2); set fi5 (__tcg_finds $fi 'e 3 of 3|zeta'); test "$fi5" = 'e 3 of 3|zeta'; and break; end
+t "search: a page key does nothing; a session that appears is matched on the next refresh, the pointer still on zeta" "e 3 of 3|zeta" "$fi5"
+# - a letter read past a held move is text, whatever key it is elsewhere; no match: the pointer stays, Return does nothing
+set -l fin (command tmux -L $sock list-sessions | count)
+__tcg_type $tyk '\e[A\e[An'
+set -l fi6 (__tcg_finds $fi 'en no match|apex')
+__tcg_type $tyk '\r'; sleep 0.6
+set -l fi7 (__tcg_finds $fi 'en no match|apex')
+set -l fi7w (__tcg_where $fi)
+t "search: two queued Ups then n: one step, and n is text; no match keeps the pointer, and Return leaves the tab where it is" "en no match|apex, en no match|apex, $fi 1" "$fi6, $fi7, $fi7w"
+for k in d x q j k r s; __tcg_type $tyk $k; sleep 0.15; end
+set -l fi8 (__tcg_finds $fi 'endxqjkrs no match|apex')
+set -l fi8w (__tcg_where $fi)
+set -l fi8n (command tmux -L $sock list-sessions | count)
+t "search: letters that are keys elsewhere, typed one by one, are text: the tab is still here, no session came or went" "endxqjkrs no match|apex, $fi 1, $fin" "$fi8, $fi8w, $fi8n"
+# - a search behind a move, in one burst
+__tcg_type $tyk '\e'
+__tcg_finds $fi '-|▸ inactive (2)' >/dev/null
+__tcg_type $tyk 'jsze'
+set -l fi9 (__tcg_finds $fi 'ze 1 of 1|zeta')
+t "search: j then sze in one burst: the search opens behind the move with all its text" "ze 1 of 1|zeta" "$fi9"
+for p in $fipids; kill $p 2>/dev/null; end
+rm -rf $tmux_lives_claude_projects_dir $__tcg_fdir; rm -f $tmux_lives_project_cache $tyk
+cleanup
+
+# The switcher: Esc ends the search and leaves it open, a second Esc closes it; Return on a match switches.
+__tcg_swroom a
+set -l fipids (jobs -p)
+set -l fic $__tcg_swc
+__tcg_swstart $lcat
+__tcg_screen_has "=sw:" "*$__tcz_landing_frame_glyphs[5] a *[current]*" 80 >/dev/null
+command tmux -L $sock send-keys -t "=sw:" s b
+set -l fi1 (__tcg_finds sw 'b 1 of 1|b')
+command tmux -L $sock send-keys -t "=sw:" Escape
+set -l fi2 (__tcg_finds sw '-|a')
+command tmux -L $sock send-keys -t "=sw:" Escape
+set -l figone (__tcg_swgone)
+t "search: in the switcher Esc ends the search, the pointer back on the current session; a second Esc closes it" "b 1 of 1|b, -|a, 1 a" "$fi1, $fi2, $figone $(__tcg_on $fic)"
+__tcg_swstart $lcat
+__tcg_screen_has "=sw:" "*$__tcz_landing_frame_glyphs[5] a *[current]*" 80 >/dev/null
+command tmux -L $sock send-keys -t "=sw:" s b Enter
+set -l fion (__tcg_swat $fic b)
+t "search: in the switcher s, b and Enter sent together move the client to b and close it" "b 1" "$fion $(__tcg_swgone)"
+for p in $fipids; kill $p 2>/dev/null; end
+cleanup
+functions -e __tcg_finds __tcg_findroom __tcg_conv __tcg_conv_lines
+set -e __tcg_fdir
 
 # --- the fragment's M-s bind opens switch mode in a real popup ---
 # - the bind line comes from the real fragment renderer; Alt+S (ESC s) is typed on the client's own keyboard
@@ -12388,7 +12550,7 @@ t "theme picker: a fish error in its loop never reaches the screen (injected onc
 cleanup
 
 # (c) The session switcher (the landing app in switch mode): the same shrink, 120x40 to 80x30. At 80 columns the
-# list is 33 wide and the legend shows through d detach: only esc close is cut.
+# list is 33 wide and the legend is cut in d detach.
 # Only two shell sessions, sw (the switcher, [current], the pointer starts on it) and zz, never attached: the list
 # is sw then zz whatever the suite's cwd is called, so the step moves to zz, whose pane is the preview.
 fresh_server

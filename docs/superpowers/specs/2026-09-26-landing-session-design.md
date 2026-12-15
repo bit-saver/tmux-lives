@@ -187,7 +187,7 @@ Tab colour is untouched.
 - Enter on a project row runs `claude --continue` in the mapped project folder (the repo root, or a worktree's main repository), while Claude keys conversations by exact cwd: when the newest interactive conversation ran in a subfolder or in a worktree that still exists, `--continue` resumes a different conversation than the row's age describes. None is affected on rocket's data as of 2026-10-03.
 - Rulings taken while building v3 (settled, not open):
   - Within `general`, the former `running` sessions keep their place ahead of the other general sessions (the overview's order), not interleaved by recency.
-  - The switch-mode legend keeps the landing legend's 10-column pitch behind its badge, so `esc close` is clipped below 83 columns (the landing legend's `d detach` already clipped below about 61 columns; the badge moves that to about 70).
+  - The switch-mode legend keeps the landing legend's 10-column pitch behind its badge, so `esc close` is clipped below 92 columns and the landing legend's `d detach` below 79 (both counted with `s search`, added 2026-12-15).
   - Enter on a live row goes through `__tcz_switch` in both modes; `--take` (`tmux-lives picker -t` inside tmux) is carried into switch mode, so taking a session over still works there.
   - In switch mode Enter, `n` and `r` close the switcher even when the switch fails (the client stays where it was).
   - `M-s` pressed on a landing tab opens the switcher over the landing page; it is not special-cased (the abandoned landing session is swept like any clientless one).

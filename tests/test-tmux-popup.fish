@@ -190,7 +190,6 @@ t "v4 list: the pointer -- green in general, orange on a live session, a project
 set -l lfull (__tcz_popup_list_row 40 1 '' (printf 'full\tgeneral\t0\t0\t%s' (string repeat -n 35 x)))
 t "v4 list: a name that fills the text area -- the band to its end, the gap cell its edge, the right rail plain" "3-37 2,38 40" "$(__tcp_bg $lfull band) $(__tcp_bg $lfull band-edge) $(string length --visible -- (vis $lfull))"
 t "v4 list: a row off the pointer has no band and no edge" "- -" "$(__tcp_bg $L[2] band) $(__tcp_bg $L[2] band-edge)"
-functions -e __tcp_bg
 set -l lselw
 for l in $Ls[2] $Lsc[5] $Lsp[8] $Lso[12]; set -a lselw (string length --visible -- (vis "$l")); end
 t "v4 list: a row under the pointer keeps the width" "40 40 40 40" "$lselw"
@@ -253,6 +252,73 @@ set -l pkvis
 for l in $pkl; set -a pkvis (vis "$l"); end
 t "v4.1 list: a parked row opens no box and never shows its category" "7 0" "$(count $pkl) $(string match -- '*parked*' $pkvis | count)"
 t "v4.1 list: the parked row sits under the claude row, above the inactive box" "5|2 4 5 7" "$(contains -i -- "$pkgot" $pkl)|$__tcz_pl_line"
+
+# --- the chooser's search: the matcher ---
+# It prints the closest row's number, then every match's in list order. The fixture lists the worse match first.
+set -l fnm (printf 'a\tgeneral\t0\t0\txneuro') (printf 'b\tclaude\t0\t0\tSonos · fix neuro tabs') \
+    (printf 'c\tgeneral\t0\t0\tNeurotto') (printf 'd\tgeneral\t0\t0\tneural') (printf 'e\tgeneral\t0\t0\tother')
+set -l fn1 (__tcz_landing_find neu -- $fnm)
+set -l fn2 (__tcz_landing_find neu -- $fnm[1..2])
+set -l fn3 (__tcz_landing_find neu -- $fnm[1] $fnm[5])
+t "search: the closest match -- a name that starts with the text (the first of two), else one with a word that does, else one that has it inside; then every match in list order" "3 1 2 3 4|2 1 2|1 1" "$fn1|$fn2|$fn3"
+set -l fn4 (__tcz_landing_find NEURO -- $fnm)
+set -l fn5 (__tcz_landing_find 'fix n' -- $fnm)
+t "search: case is ignored, and a space in the text is a space in the name" "3 1 2 3|2 2" "$fn4|$fn5"
+set -l fnl
+for n in axb a.b aab 'a*b' 'a[b' a+b 'a\\b' 'a(b'; set -a fnl (printf 'x\tgeneral\t0\t0\t%s' $n); end
+set -l fnlgot
+for n in a.b 'a*b' 'a[b' a+b 'a\\b' 'a(b'; set -a fnlgot (__tcz_landing_find $n -- $fnl | string join ,); end
+t "search: regex characters are themselves" "2,2 4,4 5,5 6,6 7,7 8,8" "$fnlgot"
+set -l fnp (printf '/h/projects/pi\tprojects\t0\t0\tpi · 2d') (printf 'x\tgeneral\t0\t0\tlive 2d')
+set -l fnp1 (__tcz_landing_find 2d -- $fnp)
+set -l fnp2 (__tcz_landing_find pi -- $fnp)
+set -l fnp3 (__tcz_landing_find nosuch -- $fnp)
+set -l fnp3rc $status
+t "search: a project's age is not part of its name (2d finds the live row only); no match prints nothing" "2 2|1 1||1" "$fnp1|$fnp2|$fnp3|$fnp3rc"
+
+# --- the chooser's search: the matching letters in a row ---
+# Bold teal (44), then the row's own style again: none, a project's 247, the current session's 179, a parked row's faint.
+set -l mk (printf '\e[22;1;38;5;44m'); set -l me (printf '\e[22;39m')
+set -l mkproj (printf '/h/projects/neuro\tprojects\t0\t0\tneuro · 3d')
+set -l mkplain (__tcz_popup_list_row 40 0 '' (printf 'n\tgeneral\t0\t0\tNeurotto') ur)
+set -l mkplainwant (printf '\e[38;5;2m│\e[39m Ne%sur%sotto%s \e[0m\e[38;5;2m│\e[0m ' $mk $me (string repeat -n 27 ' '))
+t "search row: a plain row -- the match in bold teal, then plain again" "$mkplainwant" "$mkplain"
+set -l mkp (__tcz_popup_list_row 40 0 '' $mkproj UR)
+set -l mkpwant (printf '\e[38;5;208m│\e[39m \e[38;5;247mne%sur%s\e[38;5;247mo\e[38;5;243m · 3d\e[39m%s \e[0m\e[38;5;208m│\e[0m ' $mk $me (string repeat -n 25 ' '))
+t "search row: a project row -- back to its gray after the match" "$mkpwant" "$mkp"
+set -l mkage (__tcz_popup_list_row 40 0 '' $mkproj 3d)
+set -l mkagewant (__tcz_popup_list_row 40 0 '' $mkproj)
+t "search row: a project's age is never marked" "$mkagewant" "$mkage"
+set -l mkpk (__tcz_popup_list_row 40 0 '' "$pkrow" ux-l)
+set -l mkpkwant (printf '\e[38;5;208m│\e[39m \e[2mtm%sux-l%s\e[2mives\e[22m%s \e[2m[exited]\e[22m \e[0m\e[38;5;208m│\e[0m ' $mk $me (string repeat -n 16 ' '))
+t "search row: a parked row -- the match is bold, not faint, and the rest of the name faint again" "$mkpkwant" "$mkpk"
+set -l mkcur (__tcz_popup_list_row 40 0 pk "$pkrow" ux-l)
+set -l mkcurwant (printf '\e[38;5;179m❯\e[39m \e[38;5;179mtm%sux-l%s\e[38;5;179mives\e[39m%s \e[2m[exited]\e[22m \e[38;5;179m[current]\e[39m \e[0m\e[38;5;208m│\e[0m ' $mk $me (string repeat -n 6 ' '))
+t "search row: the current session -- back to its yellow after the match" "$mkcurwant" "$mkcur"
+set -l mkall (__tcz_popup_list_row 40 0 '' (printf 'b\tgeneral\t0\t0\tbanana') an)
+t "search row: every occurrence is marked" "b$mk""an$me$mk""an$me""a" (string match -rg '(b.*a) ' -- "$mkall" | string trim)
+set -l mksel (__tcz_popup_list_row 40 1 '' "$pkrow" ux-l)
+set -l mkselbase (__tcz_popup_list_row 40 1 '' "$pkrow")
+set -l mkselhas (string match -q -- "*tm$mk""ux-l$me*" "$mksel"; and echo 1; or echo 0)
+t "search row: under the pointer -- marked, the band and its edges where they are without a search" "1 3-37 2,38 3-37 2,38" "$mkselhas $(__tcp_bg $mksel band) $(__tcp_bg $mksel band-edge) $(__tcp_bg $mkselbase band) $(__tcp_bg $mkselbase band-edge)"
+# At 20 columns the text area is 15: the name is cut to 14 characters and a …
+set -l mkcutrow (printf 'c\tgeneral\t0\t0\tabcdefghijklmnopq')
+set -l mkcut (__tcz_popup_list_row 20 0 '' $mkcutrow nop)
+set -l mkcutwant (__tcz_popup_list_row 20 0 '' $mkcutrow)
+set -l mkcut2 (__tcz_popup_list_row 20 0 '' $mkcutrow mn)
+t "search row: a match the width cuts off is not marked; one that still shows is" "1 1" "$(test "$mkcut" = "$mkcutwant"; and echo 1; or echo 0) $(string match -q -- "*$mk""mn$me…*" "$mkcut2"; and echo 1; or echo 0)"
+set -l mkw
+for r in "$mkplain" "$mkp" "$mkage" "$mkpk" "$mkcur" "$mkall" "$mksel"; set -a mkw (string length --visible -- (vis "$r")); end
+t "search row: every one keeps the width" "40 40 40 40 40 40 40 20 20" "$mkw $(string length --visible -- (vis "$mkcut")) $(string length --visible -- (vis "$mkcut2"))"
+set -l mknone 0
+for r in (printf 'n\tgeneral\t0\t0\tNeurotto') $mkproj "$pkrow" $FX[7]
+    for s in 0 1
+        set -l a (__tcz_popup_list_row 40 $s '' $r ''); set -l b (__tcz_popup_list_row 40 $s '' $r)
+        test -n "$a"; and test "$a" = "$b"; and not string match -q '*38;5;44m*' -- "$a"; and set mknone (math $mknone + 1)
+    end
+end
+t "search row (non-regression): an empty text marks nothing (4 kinds of row, on and off the pointer)" 8 "$mknone"
+functions -e __tcp_bg
 
 # ---------------------------------------------------------------------
 # __tcz_popup_clip — the BOTTOM h lines (most recent last), trailing blank
@@ -399,6 +465,41 @@ functions -e __tcp_ll_bak __tcp_memo_cmp __tcp_frame_ref
 rm -f $LLREC
 set -e __tcz_pd_top; set -e __tcp_ref_top
 
+# --- frame: a search marks every match in the window, and only those, without rebuilding the list ---
+# Row i of SCM is row<i>, on line i + 1 under the general rule. The window is 8 lines.
+functions -c __tcz_popup_list_lines __tcp_ll_bak
+functions -c __tcz_popup_list_row __tcp_lr_bak
+set -g LLREC /tmp/tcz-llrec-$fish_pid
+set -g LRREC /tmp/tcz-lrrec-$fish_pid
+function __tcz_popup_list_lines; echo build >> $LLREC; __tcp_ll_bak $argv; end
+function __tcz_popup_list_row; echo (string split -f1 \t -- "$argv[4]") >> $LRREC; __tcp_lr_bak $argv; end
+function __tcp_marked --description 'the pointer and name of each frame line (argv) that carries a search mark, ; between'
+    for l in (string match -- '*38;5;44m*' $argv); vis "$l" | string replace -r '^│? ?(.*?) +│.*$' '$1'; end | string join ';'
+end
+set -e __tcz_pd_top; set -e __tcz_pf_lkey
+rm -f $LLREC $LRREC
+__tcz_popup_frame 0 20 0 8 '' 203 -- $SCM >/dev/null
+rm -f $LRREC; touch $LRREC
+set -g __tcz_lp_find w1; set -g __tcz_lp_hits 1 10 11 12
+set -l sm1 (__tcz_popup_frame 0 20 0 8 '' 203 -- $SCM)
+set -g __tcz_lp_find w2; set -g __tcz_lp_hits 2
+set -l sm2 (__tcz_popup_frame 0 20 0 8 '' 203 -- $SCM)
+set -l smdrawn (string join , < $LRREC)
+set -g __tcz_lp_find w1; set -g __tcz_lp_hits 1 10 11 12
+set -l sm3 (__tcz_popup_frame 11 20 0 8 '' 203 -- $SCM)
+set -l smbuilds (count < $LLREC)
+t "frame: a search marks the matches in the window, the pointer's among them (rows 1 and 10-12 match: the top window shows 1, the bottom one 10-12)" "$__tcz_landing_frame_glyphs[5] row1|row2|row10;row11;$__tcz_landing_frame_glyphs[5] row12" "$(__tcp_marked $sm1)|$(__tcp_marked $sm2)|$(__tcp_marked $sm3)"
+t "frame: typing redraws the pointer's row and the matches on screen; the list is built once" "s1,s1,s2 1" "$smdrawn $smbuilds"
+set -e __tcz_lp_find; set -e __tcz_lp_hits
+set -l sm4 (__tcz_popup_frame 11 20 0 8 '' 203 -- $SCM)
+t "frame: once the search is over nothing is marked" "8 " "$(count $sm4) $(__tcp_marked $sm4)"
+functions -e __tcz_popup_list_lines __tcz_popup_list_row __tcp_marked
+functions -c __tcp_ll_bak __tcz_popup_list_lines
+functions -c __tcp_lr_bak __tcz_popup_list_row
+functions -e __tcp_ll_bak __tcp_lr_bak
+rm -f $LLREC $LRREC
+set -e __tcz_pd_top
+
 # --- landing: the painter skips an unchanged frame and diffs a changed one ---
 set -g LPM (printf '/tmp/tcz-pa\tother\t0\t%s\tpa · 2h' (math (date +%s) - 7200)) \
     (printf '/tmp/tcz-pb\tother\t0\t%s\tpb · 5h' (math (date +%s) - 18000))
@@ -521,6 +622,35 @@ set -l xl1 (vis $__tcz_pe_prev[2])
 __tcz_landing_paint 3 30 100 0 landing '' -- $BM > /dev/null
 set -l xl2 (vis $__tcz_pe_prev[2])
 t "paint v4: the legend reads x kill on a live row and x hide on a project row" "1 0 0 1" "$(string match -q -- '*x kill*' $xl1; and echo 1; or echo 0) $(string match -q -- '*x hide*' $xl1; and echo 1; or echo 0) $(string match -q -- '*x kill*' $xl2; and echo 1; or echo 0) $(string match -q -- '*x hide*' $xl2; and echo 1; or echo 0)"
+# The narrowest client each legend fits whole: 79 columns on the landing, 92 in the switcher.
+set -l lgw
+for c in 'landing 79' 'landing 78' 'switch 92' 'switch 91'
+    set -l cm (string split ' ' -- $c)
+    set -g __tcz_pe_prev; set -g __tcz_pe_force 1; set -e __tcz_lp_key
+    __tcz_landing_paint 0 30 $cm[2] 0 $cm[1] '' -- $BM > /dev/null
+    set -a lgw (vis $__tcz_pe_prev[2])
+end
+t "paint: the landing legend, s search after ⏎ open, fits 79 columns" " LANDING  ↑↓ move   ⏎ open    s search  n new     r resume  x kill    d detach" "$lgw[1]"
+t "paint: the switcher's legend fits 92 columns; one column less cuts the last word of either" " SWITCHING  ↑↓ move   ⏎ open    s search  n new     r resume  x kill    d detach  esc close|d deta…|esc clo…" "$lgw[3]|$(string match -r 'd deta…$' -- $lgw[2])|$(string match -r 'esc clo…$' -- $lgw[4])"
+# A search takes the legend's place. BM's rows: g1, g2, cp, pi.
+set -g __tcz_pe_prev; set -g __tcz_pe_force 1; set -e __tcz_lp_key
+set -g __tcz_lp_find ''; set -g __tcz_lp_hits
+__tcz_landing_paint 1 30 100 0 landing '' -- $BM > /dev/null
+set -l sp0 $__tcz_pe_prev[2]
+set -g __tcz_lp_find g; set -g __tcz_lp_hits 1 2
+__tcz_landing_paint 1 30 100 0 landing '' -- $BM > /dev/null
+set -l sp1rc $status; set -l sp1 $__tcz_pe_prev[2]
+__tcz_landing_paint 1 30 100 0 landing '' -- $BM > /dev/null
+set -l sp2rc $status
+set -g __tcz_lp_find gq; set -g __tcz_lp_hits
+__tcz_landing_paint 1 30 100 0 switch '' -- $BM > /dev/null
+set -l sp3 $__tcz_pe_prev[2]
+t "paint: a search on the legend's row -- nothing typed yet, no count" " LANDING   search     ⏎ open    ↑↓ next   esc cancel" (vis $sp0)
+t "paint: ... the text, which match the pointer is on, of how many" " LANDING   search g   2 of 2   ⏎ open    ↑↓ next   esc cancel" (vis $sp1)
+t "paint: ... no match, when only esc does something" " SWITCHING   search gq   no match   esc cancel" (vis $sp3)
+t "paint: ... the text in bold with a block cursor, no match in bold orange" "1 1" "$(string match -q -- (printf '*\e[1mg\e[7m \e[0m')'*' $sp1; and echo 1; or echo 0) $(string match -q -- (printf '*\e[1;38;5;208mno match\e[0m')'*' $sp3; and echo 1; or echo 0)"
+t "paint: a frame that differs only in the search text is painted; the same one again is not" "0 1" "$sp1rc $sp2rc"
+set -e __tcz_lp_find; set -e __tcz_lp_hits
 set -e __tcz_lp_note
 functions -e __tcp_cell
 functions -e tmux __tcz_popup_preview
@@ -640,6 +770,25 @@ t "readkey h=left"   left  (printf 'h'    | __tcz_popup_readkey 2>/dev/null)
 t "readkey l=right"  right (printf 'l'    | __tcz_popup_readkey 2>/dev/null)
 t "readkey CSI left"  left  (printf '\e[D' | __tcz_popup_readkey 2>/dev/null)
 t "readkey CSI right" right (printf '\e[C' | __tcz_popup_readkey 2>/dev/null)
+
+# text mode (a search being typed): every printable byte is itself, behind a +.
+set -l rktbad
+for i in (seq 32 126)
+    set -l want (printf "\\x$(printf '%02x' $i)" | string collect)
+    set -l got (printf '%s' "$want" | __tcz_popup_readkey text 2>/dev/null)
+    test -n "$want"; and test "$got" = "+$want"; or set -a rktbad $i
+end
+t "readkey text: the 95 printable bytes come back as themselves behind a + (the codes that do not)" "" "$rktbad"
+set -l rkt
+for b in '\x7f' '\x08' '\e[A' '\e[B' '\eOA' '\r' '\e' '\t' ''
+    set -a rkt (printf $b | __tcz_popup_readkey text 2>/dev/null)
+end
+t "readkey text: DEL and BS are back; the arrows, Return, Esc and Tab keep their tokens; an empty read is timeout" "back back up down up enter cancel tab timeout" "$rkt"
+set -l rkto
+for b in '\x7f' s n ''
+    set -a rkto (printf $b | __tcz_popup_readkey timeout 2>/dev/null)
+end
+t "readkey timeout (non-regression): DEL is other, the letters their keys" "other s n timeout" "$rkto"
 
 # n: the landing app's new-shell key. The reader is shared, so the theme picker must
 # have no case for it (it stays a harmless no-op there, as `other` was). Bodies captured first.
