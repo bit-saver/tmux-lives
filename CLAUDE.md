@@ -411,11 +411,9 @@ real `claude` a child of the pane pid. Detect claude with `__tcz_pane_is_claude`
 match (it left the bar's ✦ empty on every macwork session).
 
 **Two settled dead ends — do not re-chase:**
-- **`reattach-to-user-namespace` as `default-command` is a proven no-op** on macOS 26.5.2 — GUI
-  window/menu-bar placement is governed by the Aqua **audit session** `asid`, not the bootstrap domain.
-  Findings: `docs/macos-gui-namespace-findings.md`.
-- The `-ww` rationale for `ps` **did not survive Mac verification**; it stays as free insurance. Details:
-  `docs/2026-08-18-verification-pgrep-sysmond-fix-on-macos.md`.
+- **`reattach-to-user-namespace` as `default-command` is a proven no-op** (macOS 26.5.2):
+  `docs/macos-gui-namespace-findings.md`.
+- `ps -ww` is free insurance, not a fix: `docs/2026-08-18-verification-pgrep-sysmond-fix-on-macos.md`.
 
 ---
 
@@ -541,11 +539,10 @@ per-tab `_landing-N` chooser (`general`, then `claude`: live sessions, then one 
   `landing switch <client> [--take]` = the switcher: no settle, Esc/actions
   close it, `x` on the current session lands the client.
 - **v4.1** — `parked` = a live session, no claude, its active pane in a known project (discovered or hidden,
-  never a generic folder; `__tcz_landing_projects_at`, also the busy rule): claude section after the claude
-  rows, faint, `[exited]` (it gives way to the name), its project off the idle rows. Pointer =
-  `__tcz_landing_frame_glyphs[5]` in the rail cell, yellow on `[current]` (tests read the list); the band (`__tcz_theme band`,
-  `band-edge` cells at both ends) lies behind the row's text only. The pointer follows a live session by
-  name across a category change.
+  never a generic folder; `__tcz_landing_projects_at`, also the busy rule): after the claude rows, faint,
+  `[exited]` (it gives way to the name), its project off the idle rows. Pointer =
+  `__tcz_landing_frame_glyphs[5]` in the rail cell (tests read the list); the band (`__tcz_theme band`,
+  `band-edge` at both ends) lies behind the text only. The pointer follows a session across a category change.
 - **x** — live row: `__tcz_landing_confirm`, kill, pointer to a live neighbor. Gray row: `__tcz_landing_hide`
   (a fold row asks first). ⚠ An `x` within 1 s of the last `x` is ignored. `__tcz_lp_note` (`killed`/`hid`/`could not …`) replaces the legend until the
   next taken key; it is in the paint key.
@@ -556,9 +553,12 @@ per-tab `_landing-N` chooser (`general`, then `claude`: live sessions, then one 
   (seam `tmux_lives_project_settle`). `projects.tsv` v3: header + 4
   fields, cwd last; `projects-hidden.tsv` beside it (`folder`, `date`); `__tcz_read_file`/`__tcz_write_file`.
 - **Input** — a key acts only alone: with more already pending it is typed-ahead or pasted text (ShellFish
-  types `cd "<dir>"`⏎ into each new tab), drained to a 0.3 s gap unless a held move; CR LF is one ⏎. Every
-  non-move key is drained until a quiet second after the first paint, 2 s at most (settle; tests:
-  `__tcg_ready`); moves act in it and do not end it.
+  types `cd "<dir>"`⏎ into each new tab), drained to a 0.3 s gap unless a held move; CR LF is one ⏎. In a
+  landing's first second (`settle`) a lone key waits 0.3 s, then acts; text without its ⏎ owes one, and an ⏎
+  typed before the first paint is dropped. `s` bypasses all of it.
+- **Search** (`s`) — open = `__tcz_lp_find` is set; `__tcz_popup_readkey text` returns `+<char>`/`back`;
+  `__tcz_landing_find` ranks the rows, `__tcz_lp_hits` are the matches (bold teal, redrawn over the memo, never
+  rebuilt); the list is `--all` while it lasts, and Esc restores pointer and fold.
 
 **Harness facts learned:**
 - A `script` pty client needs `env SHELL=/bin/sh` (zsh mangles `=name`) and a long-lived silent stdin
@@ -569,10 +569,11 @@ per-tab `_landing-N` chooser (`general`, then `claude`: live sessions, then one 
 
 ---
 
-## Current state — 2026-12-13
+## Current state — 2026-12-15
 
-Chooser v4.1 is live on rocket (his `fisher update`, 12-13: "Looks fantastic!"); its last commit, the yellow
-pointer on `[current]`, needs one more `fisher update`. Mac unverified. **Next:** the workspace-TUI sidebar (`[[landing-session]]`). ⛔ Vault on hold since 12-08: the landing spec's vault copy is pending.
+Chooser v4.1 is live on rocket and macwork. Search (`s`) and the early-key fix are merged, awaiting `fisher
+update` on both. **Next:** the workspace-TUI sidebar (`[[landing-session]]`). ⛔ Vault on hold since 12-08: the
+landing spec's vault copy is pending.
 
 **Autostart needs a terminal and skips VS Code** (`__tmux_should_autostart`; why: `[[landing-session]]`).
 
