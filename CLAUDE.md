@@ -568,9 +568,9 @@ per-tab `_landing-N` chooser (`general`, then `claude`: live sessions, then one 
 
 ## Current state — 2026-12-17
 
-Live on both machines: chooser v4.1, search, early keys. Merged 12-17, awaiting `fisher update`: the claude mark,
-the bar contract, Tab/Space search, backtick launch. **Open:** which search key he keeps; Neurotto's half of the
-bar (its painter, and a landing on exit). **Next:** the workspace-TUI sidebar (`[[landing-session]]`). ⛔ Vault on
+Live on rocket at `ab07eb5`: the claude mark, the bar contract (Neurotto's half too), Tab/Space search, backtick
+launch (`setup launch cli`). macwork has v4.1 and search; the 12-17 update there is unverified. **Open:** which
+search key he keeps. **Next:** the workspace-TUI sidebar (`[[landing-session]]`). ⛔ Vault on
 hold since 12-08: the landing spec's vault copy is pending.
 
 **Autostart needs a terminal and skips VS Code** (`__tmux_should_autostart`; why: `[[landing-session]]`).
