@@ -44,8 +44,9 @@ echo 'echo TICK' > $tstdir/tmux-categorize.fish
 set -g __tcz_self $tstdir/tmux-categorize.fish
 # sh: zsh, as the default shell, would expand =name in a pane's command.
 set -gx SHELL /bin/sh
+# Named windows: an automatic name is tmux at first, then sleep, and two bars read in between would differ.
 for s in aaa bbb
-    tmux new-session -d -s $s -x 120 -y 6 'sleep 600'
+    tmux new-session -d -s $s -x 120 -y 6 -n win 'sleep 600'
 end
 tmux set -as terminal-features ',*:RGB'
 tmux set -g status-style 'bg=#434841,fg=#a0a0a0'
@@ -134,6 +135,27 @@ set -l rsz (__tst_count (__tst_bar bbb '*RESIZE*') RESIZE bbb ◆)
 t "state (guard): the resize badge takes the place of name and state" "1 0 0" "$rsz"
 tmux switch-client -c $cl -T root
 tmux refresh-client -S -t $cl
+
+# A long state: at 80 columns 40 characters of it after the name are wider than the middle, which tmux trims from both
+# ends. The window's name makes up for the host's, so that the room is the same on every machine.
+tmux new-session -d -s ccc -x 80 -y 6 -n (string repeat -n (math "max(1, 22 - "(string length -- (hostname -s))")") w) 'sleep 600'
+tmux set -t =ccc: @tmux_lives_state '#[fg=#6fb7c9,underscore]1234567890##23456789012345678901234567890123456789'
+outer new-session -d -s ccc -x 80 -y 6 "env -u TMUX tmux -u -L $insock attach -t =ccc"
+set -l long (__tst_bar ccc '*CLOCK TICK*')
+set -l longplain (string replace -ra '\e\[[0-9;]*m' '' -- "$long" | string match -r '\S*ccc.*|\d.*' | string replace -r ' {2,}.*$' '')
+t "state: more than 30 columns are cut with …, a ## counted once and its style not at all, so the name stays on an 80-column bar" "ccc 1234567890#2345678901234567890…" "$longplain"
+set -l capc (string match -r "\\S*$slantL.*" -- "$long")
+t "state: ... and its style ends with it there too" "$cap0" "$capc"
+# The clock is as wide as the session's status-right-length says, also where the bar shows our copy of it.
+tmux set -w -t =bbb: status-right-length 5
+set -l clk
+for i in (seq 50)
+    set clk (__tst_count (__tst_bar bbb '*CLOCK*') CLOCK TICK)
+    test "$clk" = '1 0'; and break
+    sleep 0.1
+end
+t "bar (guard): an app's session with status-right-length 5 shows five columns of the clock" "1 0" "$clk"
+tmux set -w -t =bbb: status-right-length 65
 
 # An alert colors the bar with status-style, as the CLI does; the slants meet the bar, whatever its color.
 set -l style0 "$(__tst_bg "$bara" $slantR) $(__tst_bg "$bara" $slantL)"

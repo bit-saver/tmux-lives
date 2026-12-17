@@ -685,6 +685,16 @@ t "paint: ... the text in bold with a block cursor, no match in bold orange" "1 
 t "paint: a frame that differs only in the search text is painted; the same one again is not" "0 1" "$sp1rc $sp2rc"
 set -e __tcz_lp_find; set -e __tcz_lp_hits
 set -e __tcz_lp_note
+# A notice written at once (starting <app> …, the kill question) stays on the legend's row: cut as a painted one is.
+functions -c __tcz_tty_size __tcp_tty_bak
+functions -e __tcz_tty_size
+function __tcz_tty_size; printf '%s\n' 24 40; end
+set -l say1 (vis (__tcz_landing_say "starting "(string repeat -n 60 x)" …" | string replace (printf '\e[2;1H\e[K') ''))
+set -l say2 (vis (__tcz_landing_say 'starting cli …' | string replace (printf '\e[2;1H\e[K') ''))
+functions -e __tcz_tty_size
+functions -c __tcp_tty_bak __tcz_tty_size
+functions -e __tcp_tty_bak
+t "say: cut to the 39 columns a 40-column page paints, ending in …; a short one is whole" "39 1|  starting cli …" "$(string length --visible -- "$say1") $(string match -q '  starting xxx*x…' -- "$say1"; and echo 1; or echo 0)|$say2"
 functions -e __tcp_cell
 functions -e tmux __tcz_popup_preview
 functions -c __tcp_preview_bak __tcz_popup_preview

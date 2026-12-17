@@ -75,7 +75,7 @@ tmux-lives setup launch                # shows what is set (launch: notes)
 tmux-lives setup launch off            # no app (the default)
 ```
 
-The command can be a script or one of your fish functions, with arguments (quote the whole command if it has quotes of its own). It has to make a detached tmux session (`tmux new-session -d`) named like its first word: `notes --today` makes `notes`, and for a path the folder is left out and a `.` becomes `_`, as tmux writes it (`~/bin/my.app` makes `my_app`). It runs in the background, outside tmux and with no terminal, so a step that attaches to the session fails harmlessly; tmux-lives takes your tab there when the command ends. If there is no such session by then, or after about 10 seconds, the page says `could not start notes`.
+The command can be a script or one of your fish functions, with arguments (quote the whole command if it has quotes of its own). It has to make a detached tmux session (`tmux new-session -d`) named like its first word: `notes --today` makes `notes`, and for a path the folder is left out and a `.` becomes `_`, as tmux writes it (`~/bin/my.app` makes `my_app`). It runs in the background, outside tmux and with no terminal, so a step that attaches to the session fails harmlessly; it must not move a client itself (`tmux switch-client` would move whichever tab was active last). tmux-lives takes your tab there when the command ends. If there is no such session by then, or after about 10 seconds, the page says `could not start notes`.
 
 ### ShellFish/iTerm2 tab color & baseline
 

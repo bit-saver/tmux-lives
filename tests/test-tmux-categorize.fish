@@ -10569,6 +10569,16 @@ __tcg_mk_claude mkb
 __tcz_categorize
 set -l mk11 (__tcg_mk_marks mka mkb)
 t "ran: a mark naming a folder below the project parks like the project, and moves like it" "parked | mka= mkb=repo" "$mk10 | $mk11"
+# The mark is the folder of claude's own pane: a pane beside it, the active one, is in another project.
+__tcg_mk_exit mkb
+command tmux -L $sock new-session -d -s mksp -c $mkroot/repo /bin/sh
+__tcg_mk_claude mksp
+command tmux -L $sock split-window -t =mksp: -c $mkroot/plain /bin/sh
+__tcg_mk_wait mksp '#{pane_current_path}' $mkroot/plain
+__tcz_categorize
+set -l mk12 (__tcg_mk_marks mksp)
+set -l mk12a (path basename (command tmux -L $sock display-message -p -t =mksp: '#{pane_current_path}'))
+t "ran (guard): claude in repo beside an active pane in plain marks the session repo" "plain mksp=repo" "$mk12a $mk12"
 rm -rf $mkroot
 set -e mkroot mkdisc
 functions -e __tcg_mk_wait __tcg_mk_claude __tcg_mk_exit __tcg_mk_marks __tcg_mk_cats __tcg_mk_writes
@@ -12560,7 +12570,7 @@ printf '%s\n' '#!/bin/bash' \
     'printf "TMUX=[%s] PANE=[%s] quiet=[%s] tty=[%s] via=%s" "$TMUX" "$TMUX_PANE" "$__tcz_quiet" "$tty" "$(command -v tmux)" >> '$__tcg_lnrec \
     '[ $# -eq 0 ] || printf " <%s>" "$@" >> '$__tcg_lnrec \
     'echo >> '$__tcg_lnrec \
-    'case $1 in none) sleep ${2:-0}; exit 0;; hang) sleep 600.'$fish_pid' & sleep 600.'$fish_pid';; slow) sleep 1.2;; esac' \
+    'case $1 in none) sleep ${2:-0}; exit 0;; hang) sleep 600.'$fish_pid' & sleep 600.'$fish_pid';; slow) sleep 1.2;; stay) tmux new-session -d -s mycli -c /tmp; exec sleep 600.'$fish_pid';; esac' \
     'tmux new-session -d -s "$(basename "$0")" -c /tmp' \
     'tmux attach-session -t "$(basename "$0")"' > $__tcg_lnd/mycli
 chmod +x $__tcg_lnd/mycli
@@ -12639,6 +12649,13 @@ set -l ln2 (__tcg_lnrow2 "=$ln:" '*could not*' 30)
 set -l ln2q (ps -A -ww -o args= | string match -r "^sleep 600\\.$fish_pid|$__tcg_lnd/mycli hang" | count)
 set -l ln2w (__tcg_where $ln)
 t "launch: a command that never ends is ended after its time (a 1 s seam), and the notice says it could not start" "  starting mycli …|1|  could not start mycli|0|$ln 1" "$ln2r|$(test $ln2p -ge 3; and echo 1; or echo 0)|$ln2|$ln2q|$ln2w"
+# One that makes its session and runs on: the tab goes there when the time is up, and the command is left alone.
+command tmux -L $sock set -g @tmux_lives_launch 'mycli stay'
+__tcg_type $tyk '`'
+set -l ln6w (__tcg_left $ln 40)
+set -l ln6p (ps -A -o pid= -o args= | string match -rg "^\s*(\d+) sleep 600\\.$fish_pid\$")
+t "launch (guard): a command that makes its session and keeps running still takes the tab there, and is not ended" "mycli 0|1" "$ln6w|$(count $ln6p)"
+for p in $ln6p; kill $p; end
 for p in $lnpids; kill $p 2>/dev/null; end
 cleanup
 

@@ -2362,6 +2362,9 @@ function __tmux_lives_update --description 'Update the tmux-lives plugin via fis
     set -l autoreloaded 0
     set -q _tmux_lives_autoreloaded; and set autoreloaded $_tmux_lives_autoreloaded
     set -e _tmux_lives_autoreloaded
+    # Handed over the same way: the functions the update removed.
+    set -l removed $_tmux_lives_removed
+    set -e _tmux_lives_removed
     if test $rc -ne 0
         cat $log >&2                # surface fisher's error
         rm -f $log
@@ -2371,11 +2374,10 @@ function __tmux_lives_update --description 'Update the tmux-lives plugin via fis
         echo 'tmux-lives: already up to date.'
     else
         cat $log                    # release fisher's output — something changed
-        # The post-update handler already ran (fisher fired the event mid-`fisher update`)
-        # and recorded the new function set, so removals are reported from there. Here we
-        # only need to say which OTHER shells the update did not reach, and whether they
-        # already refreshed themselves (autoreloaded, handed over above).
-        __tmux_lives_update_note 0 "" "$(__tmux_lives_stale_sessions)" $autoreloaded
+        # The post-update handler already ran (fisher fired the event mid-`fisher update`) and
+        # stayed silent: report what it found (handed over above), and which OTHER shells the
+        # update did not reach.
+        __tmux_lives_update_note 0 "$removed" "$(__tmux_lives_stale_sessions)" $autoreloaded
     end
     rm -f $log
 end
@@ -2553,7 +2555,7 @@ function _tmux_lives_post_update --on-event tmux-lives-install_update --descript
     # Record which functions this version ships, so the NEXT update can spot removals.
     # fisher sources the new files into this shell, so a removed name would otherwise
     # linger here silently.
-    set -l removed (__tmux_lives_removed_functions (__tmux_lives_read_funcs) (__tmux_lives_shipped_functions | string join \n))
+    set -l removed (__tmux_lives_removed_functions "$(__tmux_lives_read_funcs)" "$(__tmux_lives_shipped_functions)")
     __tmux_lives_write_funcs
     # Announce the update to every other running shell. MUST sit above the
     # `_tmux_lives_updating` early return: below it, plain `fisher update` would
@@ -2597,6 +2599,7 @@ function _tmux_lives_post_update --on-event tmux-lives-install_update --descript
         # This runs every time (the event fires even on a no-op update, per above), so
         # it is always the CURRENT $autoreloaded -- 0 on a no-op, never a leftover 1.
         set -g _tmux_lives_autoreloaded $autoreloaded
+        set -g _tmux_lives_removed $removed
         return
     end
     __tmux_lives_update_note $refreshed "$removed" "$(__tmux_lives_stale_sessions)" $autoreloaded

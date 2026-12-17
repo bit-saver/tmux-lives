@@ -636,8 +636,9 @@ function __tcz_status_format --description 'pure: the status-format[0] string (a
     set -l glyph '#{?#{==:#{@tmux_lives_host_kind},remote},#{@tmux_lives_glyph_remote},#{@tmux_lives_glyph_local}}'
     set -l win '#{W:#{T:window-status-format}#{?window_end_flag,,#{T:window-status-separator}},#{T:window-status-current-format}#{?window_end_flag,,#{T:window-status-separator}}}'
     set -l id (__tcz_status_identity)
-    # An app's state, as styled text after the name; its style ends with it.
-    set -l state '#{?#{!=:#{@tmux_lives_state},}, #{@tmux_lives_state}#[default],}'
+    # An app's state, as styled text after the name; its style ends with it. Cut at 30 columns: tmux trims a center that
+    # is too long from both ends, the name with it.
+    set -l state '#{?#{!=:#{@tmux_lives_state},}, #{=/30/…:@tmux_lives_state}#[default],}'
     # host cap (far left): styled segment + slant into the bar, then the window list (flat). bg=default is the bar's
     # own background, a session's status-style included.
     set -l hostcap "#[fg=#{@tmux_lives_cap_fg},bg=$capbg] $glyph #{host_short} #[fg=$capbg,bg=default,none]$slantR#[default]"
@@ -1902,13 +1903,14 @@ function __tcz_landing_launch --argument-names cmd client take --description '__
     set -l name (__tcz_launch_name "$cmd")
     test -n "$name"; or return 1
     if not tmux has-session -t "=$name" 2>/dev/null
-        # It runs outside tmux, so that it cannot move a client itself. That puts its tmux on the default server: from an
-        # app on another one it is not run.
+        # It runs outside tmux, so that a script that asks for TMUX or a terminal moves no client. (One that calls
+        # switch-client unasked moves the client active last.) That puts its tmux on the default server: from an app on
+        # another one it is not run.
         set -l sock (env -u TMUX -u TMUX_PANE tmux display-message -p '#{socket_path}' 2>/dev/null)
         test "$sock" = (string split -f1 , -- "$TMUX"); or return 1
         __tcz_landing_say "starting $name …"
-        # Seconds it may take (seam tmux_lives_launch_wait). With no session by then it is ended with all it started, as a
-        # process group: macOS has no timeout.
+        # Seconds it may take (seam tmux_lives_launch_wait): macOS has no timeout. With no session by then its process
+        # group is ended; with one it runs on.
         set -l wait 10
         string match -qr '^[1-9][0-9]*$' -- "$tmux_lives_launch_wait"; and set wait $tmux_lives_launch_wait
         status job-control full          # the group; the user's own fish, as the command may be a function
@@ -2029,8 +2031,9 @@ function __tcz_now_ms --description 'milliseconds on a clock for short intervals
     end
 end
 
-function __tcz_landing_say --argument-names text --description 'write <text> on the legend'"'"'s row at once. Sets __tcz_pe_force: the legend is overwritten, so the next paint is a full one.'
-    printf '\e[2;1H\e[K\e[1;38;5;208m  %s\e[0m' "$text"
+function __tcz_landing_say --argument-names text --description 'write <text> on the legend'"'"'s row at once, cut to the page'"'"'s width as a painted notice is. Sets __tcz_pe_force: the legend is overwritten, so the next paint is a full one.'
+    set -l sz (__tcz_tty_size); or set sz 24 80
+    printf '\e[2;1H\e[K\e[1;38;5;208m%s\e[0m' (__tcz_popup_truncate "  $text" (math $sz[2] - 1))
     set -g __tcz_pe_force 1
 end
 

@@ -1389,6 +1389,36 @@ t "update: propagates fisher exit code"      7 $status
 functions -e fisher
 set -e tmux_lives_update_files
 rm -f $_tld
+# The functions an update removed are named in its note, and only those: through the real handler (a plain fisher update),
+# then through tmux-lives update, whose fisher runs it. The installed files are three functions in a scratch config dir.
+set -g rmcfg /tmp/tli-rmcfg-$fish_pid
+mkdir -p $rmcfg/conf.d $rmcfg/functions
+set -g rmcfg_save $__fish_config_dir
+set -g __fish_config_dir $rmcfg
+function __tl_ship --description 'install functions (argv) as the plugin'"'"'s files'
+    printf 'function %s\nend\n' $argv > $rmcfg/conf.d/tmux.fish
+end
+function __tl_named --description 'the functions an update note (argv, its lines) says were removed'
+    string match -rg '^  ⚠ removed: (.*?) —' -- $argv | string join '; '
+end
+rm -f $tmux_lives_funcs_file
+__tl_ship __tl_aa __tl_bb __tl_cc
+set -l rm0 (__tl_named (_tmux_lives_post_update))
+set -l rm1 (__tl_named (_tmux_lives_post_update))
+__tl_ship __tl_aa __tl_cc __tl_dd
+set -l rm2 (__tl_named (_tmux_lives_post_update))
+t "update note: the first update and one that removes nothing name no removed function; one that removes __tl_bb names it alone" "||__tl_bb" "$rm0|$rm1|$rm2"
+function fisher; __tl_ship $__tl_next; _tmux_lives_post_update; end
+set -g __tl_next __tl_aa __tl_cc __tl_dd __tl_ee
+set -l rm3 (__tl_named (__tmux_lives_update))
+set -g __tl_next __tl_aa __tl_ee
+set -l rm4 (__tl_named (__tmux_lives_update))
+t "update note: tmux-lives update names the two functions it removed, and none when it only added one" "|__tl_cc __tl_dd" "$rm3|$rm4"
+t "update note (guard): the removed names are handed to the wrapper once" 0 (set -q _tmux_lives_removed; and echo 1; or echo 0)
+functions -e fisher __tl_ship __tl_named
+set -g __fish_config_dir $rmcfg_save
+rm -rf $rmcfg
+set -e rmcfg rmcfg_save __tl_next
 # the generic post-update note is silenced while `tmux-lives update` reports for itself
 set -g _tmux_lives_updating 1
 t "post-update note silent under flag"  "" (_tmux_lives_post_update | string collect)
