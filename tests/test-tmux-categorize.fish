@@ -2581,10 +2581,10 @@ function tmux
         case display-message
             echo $tcz_test_path              # the active pane's live cwd (fallback only)
         case list-sessions
-            # @tmux_lives_name (9, last, greedy) is the only field
+            # @tmux_lives_name (10, last, greedy) is the only field
             # __tcz_session_title reads from this row; the rest (attached/
-            # last_attached/path/created/claude/auto_name/display) are unused.
-            printf 'sA\t0\t0\t\t\t\t\t\t%s\n' $tcz_test_name
+            # last_attached/path/created/claude/auto_name/display/claude_ran) are unused.
+            printf 'sA\t0\t0\t\t\t\t\t\t\t%s\n' $tcz_test_name
     end
 end
 set -g __tcz_oldhome $HOME; set -g HOME /home/x; set -g tmux_lives_hostname macwork
@@ -2618,7 +2618,7 @@ function tmux
         case display-message
             echo ''                          # empty active-pane cwd
         case list-sessions
-            printf 'sA\t0\t0\t\t\t\t\t\t\n'     # empty name (9)
+            printf 'sA\t0\t0\t\t\t\t\t\t\t\n'   # empty name (10)
     end
 end
 set -g __tcz_oldhome $HOME; set -g HOME /home/x; set -g tmux_lives_hostname macwork
@@ -3237,10 +3237,10 @@ function tmux
         case set-option
             set -g CLAUDE_SET "$argv"   # capture the last set-option
         case list-sessions
-            # session_name/attached/last_attached/path/created/auto_name/display/name
+            # session_name/attached/last_attached/path/created/auto_name/display/claude_ran/name
             # are unused by __tcz_set_claude_opt -- only the claude field (position 6,
             # not greedy-last) matters here.
-            printf 'sA\t0\t0\t\t\t%s\t\t\t\n' $CLAUDE_CUR
+            printf 'sA\t0\t0\t\t\t%s\t\t\t\t\n' $CLAUDE_CUR
         case list-panes
             printf '%s\n' $tcz_claude_panes
     end
@@ -10371,14 +10371,15 @@ for p in $m3pids; kill $p 2>/dev/null; end
 rm -rf $m3home
 cleanup
 
-# v4.1 parked sessions: a live session with no claude whose active pane is in a known project goes to the claude
-# section as `parked`, after the claude rows, and its project leaves the idle rows and both counts.
-# Folders and their sessions:
+# v4.1 parked sessions: a live session claude ran in and left, its active pane still in that known project, goes to
+# the claude section as `parked`, after the claude rows, and its project leaves the idle rows and both counts.
+# Folders and their sessions, each marked with its project (@tmux_lives_claude_ran) but pkn and pkc:
 # - repo (a repo): pkr in its sub/; pkin, born in /tmp, has its active pane (a split) in repo's sub/
 # - plain (no repo): pkp two levels below; pkhome in plain/home, which the last model call makes $HOME
 # - build: pkw, running a command; busy: pkc, running claude; old (30 days): pko
 # - hid (a repo hidden with x, not discovered): pkh
-# - idle: pkout, born there, has its active pane (a split) in /tmp; dusty (31 days): no session
+# - idle: pkout, born there, has its active pane (a split) in /tmp; pkn, a terminal claude never ran in
+# - dusty (31 days): no session
 # - stranger (a repo nobody discovered): pks
 fresh_server
 set -l pk /tmp/tcz-pk-$fish_pid
@@ -10407,7 +10408,12 @@ command tmux -L $sock split-window -t "=pkin:" -c $pk/repo/sub
 command tmux -L $sock new-session -d -s pkout -c $pk/idle
 command tmux -L $sock split-window -t "=pkout:" -c /tmp
 command tmux -L $sock new-session -d -s pkw -c $pk/build 'sleep 600'
+command tmux -L $sock new-session -d -s pkn -c $pk/idle
 command tmux -L $sock new-session -d -s pkc -c $pk/busy "$shimdir/claude --enable-auto-mode"
+for r in pkr=repo pkin=repo pkp=plain pkhome=plain pkw=build pko=old pkh=hid pkout=idle pks=stranger
+    set -l f (string split = -- $r)
+    command tmux -L $sock set-option -t "=$f[1]:" @tmux_lives_claude_ran $pk/$f[2]
+end
 sleep 0.5
 # A pane reads as its shell until its command starts.
 for i in (seq 50)
@@ -10432,9 +10438,9 @@ for r in $pkm
     test "$f[2]" = parked; and set -a pkparked $f[1]
     test "$f[2]" = general; and set -a pkgeneral $f[1]
 end
-t "model v4.1: general, then claude, then the parked sessions, then the inactive row" "general general general claude parked parked parked parked parked parked parked inactive" "$pkcats"
+t "model v4.1: general, then claude, then the parked sessions, then the inactive row" "general general general general claude parked parked parked parked parked parked parked inactive" "$pkcats"
 t "model v4.1: parked = its active pane in a repo's subfolder (pkr, pkin), below a non-repo project (pkp, pkhome), in an old project, in a hidden one, running a command there" "pkh pkhome pkin pko pkp pkr pkw" "$(printf '%s\n' $pkparked | sort | string join ' ')"
-t "model v4.1: general = in an undiscovered repo, its active pane outside the project it was born in (pkout), and fresh_server's own session" "0 pkout pks" "$(printf '%s\n' $pkgeneral | sort | string join ' ')"
+t "model v4.1: general = in an undiscovered repo, its active pane outside the project claude ran in (pkout), a terminal claude never ran in (pkn), and fresh_server's own session" "0 pkn pkout pks" "$(printf '%s\n' $pkgeneral | sort | string join ' ')"
 t "model v4.1: parked rows keep the overview's order -- the one running a command first" pkw "$pkparked[1]"
 set -l pkhrow (string match -r -- '^pkh\t[^\t]*' $pkm)
 t "model v4.1: a project hidden with x still parks its session" "pkh"\t"parked" "$pkhrow"
@@ -10447,7 +10453,7 @@ for r in $pkall
     set -l f (string split \t -- $r)
     contains -- $f[2] $__tcz_landing_groups; and set -a pkproj (path basename -- $f[1])
 end
-t "model v4.1: opened all the way, only the projects with no session are listed" "idle dusty" "$pkproj"
+t "model v4.1: opened all the way, only the projects with no claude or parked session are listed" "idle dusty" "$pkproj"
 # A generic folder never parks: with $HOME on pkhome's folder, plain (no repo) is the project above it.
 set -l pkhome_save $HOME
 set -gx HOME $pk/plain/home
@@ -10456,6 +10462,119 @@ set -gx HOME $pkhome_save
 set -l pkgrow (string match -r -- '^pkhome\t[^\t]*' $pkgm)
 t "model v4.1: a session in a generic folder is never parked, even below a discovered project that is no repo" "pkhome"\t"general" "$pkgrow"
 rm -rf $pk; rm -f (__tcz_claude_project_hidden)
+cleanup
+
+# Which session was claude's: the categorizer's pass marks each session claude runs in with its project
+# (@tmux_lives_claude_ran), one session per project; the model parks by that mark. Claude is started from a shell, so
+# the session outlives it. Folders and their sessions:
+# - repo (a repo): mka in its sub/, mkb and mkapp (claimed by an app) at its root; claude starts in mka only
+# - plain (no repo): mkp; /tmp: mkt; other (a repo): 7, which the pass renames to other; claude runs in all three
+function __tcg_mk_wait --argument-names session fmt want --description 'poll (≤ 5 s) until <fmt> of <session> reads <want>'
+    for i in (seq 50)
+        test "$(command tmux -L $sock display-message -p -t "=$session:" $fmt 2>/dev/null)" = "$want"; and return 0
+        sleep 0.1
+    end
+    return 1
+end
+function __tcg_mk_claude --argument-names session --description 'start the fake claude from <session>'"'"'s shell'
+    command tmux -L $sock send-keys -t "=$session:" "$shimdir/claude" Enter
+    __tcg_mk_wait $session '#{pane_current_command}' claude
+end
+function __tcg_mk_exit --argument-names session --description 'end the claude <session>'"'"'s shell runs'
+    __tcz_ps_flush
+    for p in (__tcz_pid_children (command tmux -L $sock display-message -p -t "=$session:" '#{pane_pid}'))
+        kill $p 2>/dev/null
+    end
+    __tcg_mk_wait $session '#{pane_current_command}' sh
+end
+function __tcg_mk_marks --description 'the sessions (argv) with their marks below the fixture'"'"'s root, as name=mark'
+    for s in $argv
+        set -l v (command tmux -L $sock show-option -qv -t "=$s:" @tmux_lives_claude_ran 2>/dev/null)
+        set v (string replace -- "$mkroot/" '' "$v")
+        echo "$s=$v"
+    end | string join ' '
+end
+function __tcg_mk_cats --description 'the category the model lists each session (argv) under, in argv order'
+    set -l rows (__tcz_landing_model x -- $mkdisc)
+    for s in $argv
+        string match -rg -- "^$s\t([^\t]*)" $rows
+    end | string join ' '
+end
+function __tcg_mk_writes --description 'a pass (argv: __tcz_categorize'"'"'s), and the tmux calls in it that write'
+    function tmux; set -ga __t_cmds "$argv"; command tmux -L $sock $argv; end
+    set -g __t_cmds
+    __tcz_categorize $argv
+    functions -e tmux
+    string match -r '^(?:set|rename).*' -- $__t_cmds
+    set -e __t_cmds
+end
+fresh_server
+set -g mkroot /tmp/tcz-mk-$fish_pid
+rm -rf $mkroot
+mkdir -p $mkroot/repo/.git $mkroot/repo/sub $mkroot/plain $mkroot/other/.git
+for r in mka=$mkroot/repo/sub mkb=$mkroot/repo mkapp=$mkroot/repo mkp=$mkroot/plain mkt=/tmp 7=$mkroot/other
+    set -l f (string split = -- $r)
+    command tmux -L $sock new-session -d -s $f[1] -c $f[2] /bin/sh
+end
+command tmux -L $sock kill-session -t =0
+command tmux -L $sock set-option -t =mkapp: @tmux_lives_name 'My App'
+for s in mka mkp mkt 7; __tcg_mk_claude $s; end
+set -l mknow (date +%s)
+set -g mkdisc (printf '%s\t%s' $mkroot/repo $mknow) (printf '%s\t%s' $mkroot/plain $mknow) (printf '%s\t%s' $mkroot/other $mknow)
+__tcz_categorize
+set -l mk1 (__tcg_mk_marks mka mkb mkapp mkp mkt other)
+t "ran: a pass marks each session running claude with its project (the repo's root, a folder that is no repo, a session the pass renames), and no other, nor one in a generic folder" "mka=repo mkb= mkapp= mkp=plain mkt= other=other" "$mk1"
+set -l mk2 (__tcg_mk_cats mka mkb mkapp)
+t "ran: while claude runs in the first session, the terminals beside it are general" "claude general general" "$mk2"
+set -l mkw2 (__tcg_mk_writes); set -l mkw3 (__tcg_mk_writes)
+t "ran (guard): the second and third pass over an unchanged server write nothing" "0 0" "$(count $mkw2) $(count $mkw3)"
+__tcg_mk_exit mka
+__tcz_categorize
+set -l mk3 (__tcg_mk_marks mka mkb)
+set -l mk4 (__tcg_mk_cats mka mkb mkapp)
+t "ran: after claude exits the mark stays; that session is parked, the terminals beside it general" "mka=repo mkb= | parked general general" "$mk3 | $mk4"
+# The mark counts only where claude ran: in another known project, or in a generic folder, the session is a terminal.
+command tmux -L $sock send-keys -t =mka: "cd $mkroot/other" Enter
+__tcg_mk_wait mka '#{pane_current_path}' $mkroot/other
+set -l mk5 (__tcg_mk_cats mka)
+command tmux -L $sock send-keys -t =mka: "cd /tmp" Enter
+__tcg_mk_wait mka '#{pane_current_path}' /tmp
+set -a mk5 (__tcg_mk_cats mka)
+command tmux -L $sock send-keys -t =mka: "cd $mkroot/repo" Enter
+__tcg_mk_wait mka '#{pane_current_path}' $mkroot/repo
+set -a mk5 (__tcg_mk_cats mka)
+t "ran: a marked session is general in another known project and in /tmp, and parked again back in its own" "general general parked" "$mk5"
+# Claude starts in the second session: the mark moves there.
+__tcg_mk_claude mkb
+__tcz_categorize
+set -l mk6 (__tcg_mk_marks mka mkb)
+set -l mk7 (__tcg_mk_cats mka mkb)
+__tcg_mk_exit mkb
+__tcz_categorize
+set -l mk8 (__tcg_mk_cats mka mkb)
+t "ran: claude starting in the second session moves the mark there, and once it exits the second is parked, the first general" "mka= mkb=repo | general claude | general parked" "$mk6 | $mk7 | $mk8"
+# Both at once. The narrowed pass (a command ending) walks one session's panes, and must not take the other for idle.
+__tcg_mk_claude mka
+__tcz_categorize
+command tmux -L $sock set-option -u -t =mkb: @tmux_lives_claude_ran
+__tcg_mk_claude mkb
+__tcz_categorize mkb
+set -l mk9 (__tcg_mk_marks mka mkb)
+t "ran: two sessions running claude in one project both keep their marks, after a pass narrowed to one of them too" "mka=repo mkb=repo" "$mk9"
+set -l mkw4 (__tcg_mk_writes); set -l mkw5 (__tcg_mk_writes mkb)
+t "ran (guard): with both marked, a full and a narrowed pass write nothing" "0 0" "$(count $mkw4) $(count $mkw5)"
+# A restore marks with the pane's folder, which can lie below the project's.
+__tcg_mk_exit mka; __tcg_mk_exit mkb
+command tmux -L $sock set-option -u -t =mkb: @tmux_lives_claude_ran
+command tmux -L $sock set-option -t =mka: @tmux_lives_claude_ran $mkroot/repo/sub
+set -l mk10 (__tcg_mk_cats mka)
+__tcg_mk_claude mkb
+__tcz_categorize
+set -l mk11 (__tcg_mk_marks mka mkb)
+t "ran: a mark naming a folder below the project parks like the project, and moves like it" "parked | mka= mkb=repo" "$mk10 | $mk11"
+rm -rf $mkroot
+set -e mkroot mkdisc
+functions -e __tcg_mk_wait __tcg_mk_claude __tcg_mk_exit __tcg_mk_marks __tcg_mk_cats __tcg_mk_writes
 cleanup
 
 # --- landing: the running app, driven through a real pty client ---
@@ -11017,7 +11136,8 @@ functions -e __tcg_kn_ptr
 # v4.1: when claude exits in the session under the pointer, its row turns parked and moves below the other claude
 # row; the pointer stays on that session (a pointer that keeps its place lands on the other one). When claude starts
 # there again the row is a claude row once more, back above the other, and the pointer is still on it.
-# The list is [0, two claude sessions]: pfa in project one, pfb in project two, each claude started from a shell.
+# The list is [0, two claude sessions]: pfa in project one, pfb in project two, each claude started from a shell. No
+# categorizer pass runs on this server, so the mark that parks a session is set by hand.
 function __tcg_pf_rows --argument-names target --description 'the two projects'"'"' rows on <target>'"'"'s screen, top down, each as its first cell (the rail or the pointer) and its project'
     command tmux -L $sock capture-pane -p -t $target 2>/dev/null | string match -rg '^('"$__tcz_landing_frame_glyphs[5]"'|│) (one|two)\b' | string join ' '
 end
@@ -11030,6 +11150,8 @@ __tcg_conv $pj/-one/s.jsonl $pfd/one '1 hour ago'
 __tcg_conv $pj/-two/s.jsonl $pfd/two '1 hour ago'
 command tmux -L $sock new-session -d -s pfa -c $pfd/one /bin/sh
 command tmux -L $sock new-session -d -s pfb -c $pfd/two /bin/sh
+command tmux -L $sock set-option -t "=pfa:" @tmux_lives_claude_ran $pfd/one
+command tmux -L $sock set-option -t "=pfb:" @tmux_lives_claude_ran $pfd/two
 command tmux -L $sock send-keys -t "=pfa:" "$shimdir/claude --name pfa" Enter
 command tmux -L $sock send-keys -t "=pfb:" "$shimdir/claude --name pfb" Enter
 set -l pfl (__tcz_landing_new)

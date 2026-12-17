@@ -69,7 +69,7 @@ function cleanup
 end
 
 # ---- Save: claude breadcrumb candidate + unrecoverable app + idle shell ----
-tmux new-session -d -s Neuro-X "$shimdir/claude --enable-auto-mode --name Neuro X"
+tmux new-session -d -s Neuro-X -c $shimdir "$shimdir/claude --enable-auto-mode --name Neuro X"
 tmux new-session -d -s gone 'sleep 1000'
 tmux new-session -d -s scratch
 sleep 0.5     # let pane_current_command settle before saving
@@ -96,6 +96,8 @@ t "restore: breadcrumb is a bare shell" "yes" \
     (tmux list-panes -t Neuro-X -F '#{pane_current_command}' 2>/dev/null | string match -qr '^(fish|bash|sh|zsh|dash)$'; and echo yes; or echo no)
 t "restore: breadcrumb is STAMPED, so pane-cwd naming can track it" "Neuro-X" \
     (tmux show-option -qv -t Neuro-X @tmux_auto_name 2>/dev/null)
+set -l ran (tmux show-option -qv -t '=Neuro-X:' @tmux_lives_claude_ran 2>/dev/null)
+t "restore: breadcrumb is marked as claude's again, with the folder it came back in" $shimdir "$ran"
 
 # ---- A claimed session is not revived ----
 # The fragment's own hook line, rendered for real, makes each save list the

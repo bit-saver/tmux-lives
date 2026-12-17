@@ -371,8 +371,8 @@ printf 'pane\tcrumbS\t0\t1\t:*\t0\t✳ Crumb\t:/home/bitsaver\t1\tclaude\t:claud
 # has to run before, not after, the crumb check.
 printf 'pane\t_landing-2\t0\t1\t:*\t0\t✦ Landing\t:/home/bitsaver\t1\tclaude\t:claude --name Landing\n' >> $rdir_d/last
 set -gx tmux_resurrect_dir $rdir_d
-tmux new-session -d -s crumbS
-tmux new-session -d -s liveS 'sleep 1000'
+tmux new-session -d -s crumbS -c $rdir_d
+tmux new-session -d -s liveS -c $rdir_d 'sleep 1000'
 tmux new-session -d -s deadS
 tmux new-session -d -s _landing-2
 __tmux_dispose_restored
@@ -382,6 +382,10 @@ t "dispose: breadcrumb + live kept, idle killed, landing purged despite looking 
 # breadcrumb could never track its pane once naming moved to the pane's cwd.
 t "dispose: breadcrumb is stamped, so it can still be renamed later" "crumbS" (tmux show-option -qv -t crumbS @tmux_auto_name)
 t "dispose: live work stamped" "liveS" (tmux show-option -qv -t liveS @tmux_auto_name)
+# The chooser's mark of the session claude last ran in (__tcz_set_claude_ran).
+set -l crumbran (tmux show-option -qv -t '=crumbS:' @tmux_lives_claude_ran)
+set -l liveran (tmux show-option -qv -t '=liveS:' @tmux_lives_claude_ran)
+t "dispose: the breadcrumb is marked as claude's with its pane's folder, live work in the same folder is not" "$rdir_d|" "$crumbran|$liveran"
 set -e tmux_resurrect_dir
 rm -rf $rdir_d
 cleanup

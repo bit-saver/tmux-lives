@@ -501,7 +501,8 @@ set -l eq_overview (__tcz_overview | string collect)
 # change), and it is exactly the kind of state a loop that silently skips a
 # session would leave stale -- narrowing this to "set-option|set" only, as an
 # earlier cut of this file did, would miss that class of drift entirely.
-set -l eq_writes (grep -E '^(set-option|set|rename-session) ' $__tcb_eqlog | sort | string collect)
+# The one path in a write, with this run's pid in it, is shown from the fixture's root.
+set -l eq_writes (grep -E '^(set-option|set|rename-session) ' $__tcb_eqlog | string replace -- $__tcb_eqproj PROJ | sort | string collect)
 
 set -gx PATH $oldpath2
 command tmux -L $__tcb_eqsock kill-server 2>/dev/null
@@ -519,6 +520,7 @@ claimed-app	general	0	0	My App CLI"
 set -l EXPECT_WRITES "rename-session -t =0 -- alpha
 rename-session -t =1 -- beta
 set-option -t =0: @tmux_lives_claude Task Alpha
+set-option -t =0: @tmux_lives_claude_ran PROJ/alpha
 set-option -t =alpha: @tmux_auto_name alpha
 set-option -t =alpha: @tmux_lives_display alpha · Task Alpha
 set-option -t =beta: @tmux_auto_name beta

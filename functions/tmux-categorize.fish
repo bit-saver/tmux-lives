@@ -267,7 +267,7 @@ function __tcz_tmux_flush --description 'drop the per-pass tmux global-@option s
     end
 end
 
-function __tcz_tmux_load --description 'build the per-pass tmux read-side memo from TWO calls: ONE `tmux show -g` for every global @tmux_lives_* option (keyed into per-key globals, key = the option name with the @tmux_lives_ prefix stripped), and ONE `tmux list-sessions -F` for every session-scoped field this pass might need (tick-call-batching task 3): session_name/attached/last_attached/path/created plus @tmux_lives_claude, @tmux_auto_name, @tmux_lives_display and @tmux_lives_name -- the same format __tcz_snapshot already read for #{@tmux_lives_name} alone, extended. Kept in PARALLEL ARRAYS indexed by row order, not a dynamic `set -g field_$name` -- __tcz_categorize'"'"'s own comment already documents why: a session name can contain a space (silent wrong concatenation) or other characters (an outright `set` error), and neither fails loudly. @tmux_lives_name stays LAST and greedy: it is written by an EXTERNAL app (e.g. neurotto), so unlike the other three (all written only by tmux-lives itself, via __tcz_slugify or a plain/`project · task` composition) it may contain a literal tab -- only one field in a tab-separated row can safely be greedy, and this is the one the pre-task-3 format already treated that way. No-op once loaded (per pass).'
+function __tcz_tmux_load --description 'build the per-pass tmux read-side memo from TWO calls: ONE `tmux show -g` for every global @tmux_lives_* option (keyed into per-key globals, key = the option name with the @tmux_lives_ prefix stripped), and ONE `tmux list-sessions -F` for every session-scoped field this pass might need (tick-call-batching task 3): session_name/attached/last_attached/path/created plus @tmux_lives_claude, @tmux_auto_name, @tmux_lives_display, @tmux_lives_claude_ran and @tmux_lives_name -- the same format __tcz_snapshot already read for #{@tmux_lives_name} alone, extended. Kept in PARALLEL ARRAYS indexed by row order, not a dynamic `set -g field_$name` -- __tcz_categorize'"'"'s own comment already documents why: a session name can contain a space (silent wrong concatenation) or other characters (an outright `set` error), and neither fails loudly. @tmux_lives_name stays LAST and greedy: it is written by an EXTERNAL app (e.g. neurotto), so unlike the other four (all written only by tmux-lives itself, via __tcz_slugify, a plain/`project · task` composition or a pane path) it may contain a literal tab -- only one field in a tab-separated row can safely be greedy, and this is the one the pre-task-3 format already treated that way. No-op once loaded (per pass).'
     set -q __tcz_tmux_loaded; and return
     set -g __tcz_tmux_loaded 1
     for line in (tmux show -g 2>/dev/null)
@@ -276,23 +276,24 @@ function __tcz_tmux_load --description 'build the per-pass tmux read-side memo f
         set -g __tcz_tmux_g_$m[2] (__tcz_tmux_unquote $m[3])
     end
     set -l TAB (printf '\t')
-    set -l sfmt (printf '#{session_name}\t#{session_attached}\t#{session_last_attached}\t#{session_path}\t#{session_created}\t#{@tmux_lives_claude}\t#{@tmux_auto_name}\t#{@tmux_lives_display}\t#{@tmux_lives_name}')
+    set -l sfmt (printf '#{session_name}\t#{session_attached}\t#{session_last_attached}\t#{session_path}\t#{session_created}\t#{@tmux_lives_claude}\t#{@tmux_auto_name}\t#{@tmux_lives_display}\t#{@tmux_lives_claude_ran}\t#{@tmux_lives_name}')
     for line in (tmux list-sessions -F $sfmt 2>/dev/null)
-        set -l f (string split -m 8 $TAB -- $line)   # name is last; keep an embedded tab whole
-        test (count $f) -ge 9; or continue
+        set -l f (string split -m 9 $TAB -- $line)   # name is last; keep an embedded tab whole
+        test (count $f) -ge 10; or continue
         set -ga __tcz_tmux_sess_names $f[1]
         set -ga __tcz_tmux_sess_attached $f[2]
         set -ga __tcz_tmux_sess_lastattached $f[3]
         # Field 4 (#{session_path}) has no accessor any more — naming reads the
         # active pane's cwd instead — but it stays in sfmt and stays captured
         # here BECAUSE the split is positional: removing it would renumber
-        # fields 5-9 onto the wrong accessors, silently.
+        # fields 5-10 onto the wrong accessors, silently.
         set -ga __tcz_tmux_sess_path $f[4]
         set -ga __tcz_tmux_sess_created $f[5]
         set -ga __tcz_tmux_sess_claude $f[6]
         set -ga __tcz_tmux_sess_auto $f[7]
         set -ga __tcz_tmux_sess_display $f[8]
-        set -ga __tcz_tmux_sess_name $f[9]
+        set -ga __tcz_tmux_sess_ran $f[9]
+        set -ga __tcz_tmux_sess_name $f[10]
     end
 end
 
@@ -324,6 +325,11 @@ function __tcz_tmux_sess_claude --argument-names session --description 'memoized
     test -n "$i"; and printf '%s\n' $__tcz_tmux_sess_claude[$i]
 end
 
+function __tcz_tmux_sess_ran --argument-names session --description 'memoized @tmux_lives_claude_ran for <session>: a folder of the project claude last ran in there, or nothing. __tcz_set_claude_ran writes it once per pass, with no reader after it.'
+    set -l i (__tcz_tmux_sess_index "$session")
+    test -n "$i"; and printf '%s\n' $__tcz_tmux_sess_ran[$i]
+end
+
 function __tcz_tmux_sess_auto --argument-names session --description 'memoized @tmux_auto_name for <session>. Safe with no invalidation: its only reader (__tcz_owned) is always called, for a given session, strictly before that same session'"'"'s own @tmux_auto_name write later in the same __tcz_categorize/__tcz_claim pass -- both of which flush this memo at their own entry, so it is fresh for the whole call regardless of caller.'
     set -l i (__tcz_tmux_sess_index "$session")
     test -n "$i"; and printf '%s\n' $__tcz_tmux_sess_auto[$i]
@@ -342,7 +348,7 @@ end
 # for exactly that reason, so this follows suit rather than being "left
 # defined". The FORMAT FIELD and the $__tcz_tmux_sess_path array it fills stay
 # (see __tcz_tmux_load): field 4 of sfmt is positional, and dropping it would
-# silently renumber fields 5-9 onto the wrong accessors.
+# silently renumber fields 5-10 onto the wrong accessors.
 
 function __tcz_tmux_activepath --argument-names session --description 'memoized active-pane cwd for <session> this pass (project-from-pane-cwd design, 2026-08-19/20) -- the cwd of the active pane of <session>'"'"'s active window, i.e. the one you'"'"'d see if you attached. Populated by __tcz_snapshot'"'"'s own pane walk as a side effect (zero extra tmux calls: the SAME list-panes row __tcz_snapshot already fetches for category aggregation carries #{pane_current_path}), re-keyed by __tcz_categorize on a successful rename exactly like __tcz_tmux_sess_names. Empty when no __tcz_snapshot has run yet this pass (the on-attach -> __tcz_retitle path has no preceding categorize/snapshot call) or when <session> is outside a narrowed snapshot'"'"'s one-session scope -- callers fall back to a live per-session lookup in that case, same pattern as @tmux_lives_display.'
     set -l i (contains -i -- "$session" $__tcz_tmux_activepath_names)
@@ -728,7 +734,7 @@ function __tcz_snapshot --argument-names only --description 'one line per sessio
     set -l TAB (printf '\t')
     # Per-session aggregation. list-panes -a arrives in session/window/pane order,
     # so "first" below honors the lowest-window-then-pane rule from the spec.
-    set -l names; set -l cats; set -l cpid; set -l ctitle; set -l cpath
+    set -l names; set -l cats; set -l cpid; set -l ctitle; set -l cpath; set -l cran
     for line in $panes
         set -l f (string split -m 5 $TAB -- $line)    # title is last; keep embedded tabs
         test (count $f) -ge 5; or continue
@@ -744,7 +750,7 @@ function __tcz_snapshot --argument-names only --description 'one line per sessio
         set -l i (contains -i -- $s $names)
         if test -z "$i"
             set -a names $s; set -a cats general
-            set -a cpid ''; set -a ctitle ''; set -a cpath ''
+            set -a cpid ''; set -a ctitle ''; set -a cpath ''; set -a cran ''
             set i (count $names)
             set -ga __tcz_tmux_pane_loaded $s
         end
@@ -756,7 +762,7 @@ function __tcz_snapshot --argument-names only --description 'one line per sessio
         if test $is_claude -eq 1
             set cats[$i] claude
             if test -z "$cpid[$i]"
-                set cpid[$i] $f[3]; set ctitle[$i] "$f[6]"
+                set cpid[$i] $f[3]; set ctitle[$i] "$f[6]"; set cran[$i] "$f[4]"
             end
         else if not contains -- $f[2] $__tcz_shells; and not contains -- $f[2] $__tcz_boring
             test "$cats[$i]" = claude; or set cats[$i] running
@@ -772,6 +778,8 @@ function __tcz_snapshot --argument-names only --description 'one line per sessio
     # by __tcz_categorize, same convention as __tcz_tmux_sess_names.
     set -g __tcz_tmux_activepath_names $names
     set -g __tcz_tmux_activepath_paths $cpath
+    # Per session, in the same order: the cwd of its first claude pane, or '' (read by __tcz_set_claude_ran).
+    set -g __tcz_tmux_claudepath_paths $cran
     # attached / last_attached lookup -- served from the shared per-pass session
     # memo (tick-call-batching task 3) rather than __tcz_snapshot's own
     # list-sessions call: __tcz_tmux_load already fetches session_name/
@@ -930,6 +938,9 @@ function __tcz_categorize --argument-names only --description 'rename every owne
     # already rare, and inherent to sharing the fetch — not worth restructuring
     # __tcz_snapshot to abort mid-way for it).
     test -n "$pnames[1]"; or return
+
+    # Ahead of the loop: it goes by the names the walk saw, and the loop renames sessions.
+    __tcz_set_claude_ran
 
     for line in $snap_rows
         set -l f (string split -m 4 $TAB -- $line)
@@ -1656,7 +1667,7 @@ end
 
 # --- the landing app: a full-pane chooser, one per tab (_landing-N) ---------
 
-function __tcz_landing_model --argument-names self --description '__tcz_landing_model <self> [--open|--all] [-- <discovery rows>]: chooser rows "target\tcategory\tmark\tlast\tdisplay" for <self> (mark 2: my device is on it, 1: some client). Live general, then claude sessions (MRU first), then parked ones (no claude, in a known project), then every idle project behind "▸ inactive (N)"; --open: the recent ones by group and "▸ older (N)"; --all: all of them.'
+function __tcz_landing_model --argument-names self --description '__tcz_landing_model <self> [--open|--all] [-- <discovery rows>]: chooser rows "target\tcategory\tmark\tlast\tdisplay" for <self> (mark 2: my device is on it, 1: some client). Live general, then claude sessions (MRU first), then parked ones (claude last ran there, in a known project), then every idle project behind "▸ inactive (N)"; --open: the recent ones by group and "▸ older (N)"; --all: all of them.'
     set -e argv[1]
     # How far the gray rows are opened: empty (folded), --open or --all.
     set -l depth
@@ -1700,8 +1711,9 @@ function __tcz_landing_model --argument-names self --description '__tcz_landing_
     set -q known[1]; and set known (string split -f1 $TAB -- $known)
     # A project is running when a parked session or a claude pane is in it.
     set -l busy
-    # Live rows in the overview's order. A claude session goes to the claude section; so does a parked one (no
-    # claude, its active pane in a known project and no generic folder), after them. Everything else is general.
+    # Live rows in the overview's order. A claude session goes to the claude section; so does a parked one (claude has
+    # left it, and its active pane is still in the known project claude ran in), after them. Everything else is
+    # general, a plain terminal in a claude project's folder too.
     set -l crows; set -l grows; set -l parked
     for line in (__tcz_overview)
         set -l f (string split -m 4 $TAB -- $line)
@@ -1716,10 +1728,12 @@ function __tcz_landing_model --argument-names self --description '__tcz_landing_
             set -a crows (printf '%s\tclaude\t%s\t%s\t%s' $f[1] $mark $f[4] "$f[5]")
             continue
         end
+        set -l ran (__tcz_tmux_sess_ran $f[1])
+        test -n "$ran"; and set ran (__tcz_claude_project_of "$ran")
         set -l at (__tcz_tmux_activepath $f[1])
         set -l projs
-        test -n "$at"; and not __tcz_generic_dir "$at"; and set projs (__tcz_landing_projects_at $at $known)
-        if set -q projs[1]
+        test -n "$ran"; and test -n "$at"; and not __tcz_generic_dir "$at"; and set projs (__tcz_landing_projects_at $at $known)
+        if contains -- "$ran" $projs
             set -a parked (printf '%s\tparked\t%s\t%s\t%s' $f[1] $mark $f[4] "$f[5]")
             set -a busy $projs
         else
@@ -5428,6 +5442,33 @@ function __tcz_set_claude_opt --argument-names session --description 'set @tmux_
     set -l cur (__tcz_tmux_sess_claude "$session")
     test "$name" = "$cur"; and return
     tmux set-option -t "$tgt" @tmux_lives_claude "$name" 2>/dev/null
+end
+
+function __tcz_set_claude_ran --description 'keep the mark @tmux_lives_claude_ran, the project claude last ran in: set on each session this pass saw running claude, taken off any other that is marked with the same project and runs none. A generic folder sets nothing. Writes only what changed (a write redraws the bar).'
+    set -l on; set -l projs          # the sessions running claude in a project, and those projects
+    set -l i 0
+    for at in $__tcz_tmux_claudepath_paths
+        set i (math $i + 1)
+        test -n "$at"; or continue
+        set -l proj (__tcz_claude_project_of "$at")
+        test -n "$proj"; or continue
+        set -l s $__tcz_tmux_activepath_names[$i]
+        set -a on $s; set -a projs $proj
+        set -l ran (__tcz_tmux_sess_ran "$s")
+        test "$ran" = "$proj"; or tmux set-option -t (__tcz_session_target "$s") @tmux_lives_claude_ran "$proj" 2>/dev/null
+    end
+    set -q on[1]; or return 0
+    for s in $__tcz_tmux_sess_names
+        contains -- $s $on; and continue
+        set -l ran (__tcz_tmux_sess_ran "$s")
+        test -n "$ran"; or continue
+        # A restore marks with the pane's folder, so compare projects.
+        set ran (__tcz_claude_project_of "$ran")
+        contains -- "$ran" $projs; or continue
+        # A narrowed pass has not seen this session's panes, so ask.
+        __tcz_session_has_claude $s; and continue
+        tmux set-option -u -t (__tcz_session_target "$s") @tmux_lives_claude_ran 2>/dev/null
+    end
 end
 
 function __tcz_session_title --argument-names session --description 'session -> "[<h>] <dir>[ (C)]" (<h> = the first character of the short hostname; the active pane'"'"'s live cwd, not the session'"'"'s fixed creation dir; session-wide claude). Precedence: @tmux_lives_name, else @tmux_lives_display, else the dir. Reads the active pane'"'"'s cwd on purpose, not #{session_path} (project-from-pane-cwd design, 2026-08-19/20, reversing the prior #{session_path} choice): this is what makes an unowned, hand-named session (e.g. myems-web-con) show its REAL directory instead of a stale/generic one, and it means a `cd` in the pane, or switching to a different window, now DOES move the tab -- intended, not a regression (session names in this system already track live state). display-message -p -t <tgt> #{pane_current_path} resolves to the CURRENTLY SELECTED window'"'"'s active pane (verified empirically), the same pane __tcz_categorize'"'"'s own pane walk targets, so both surfaces agree.'

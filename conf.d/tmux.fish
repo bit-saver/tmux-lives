@@ -139,6 +139,8 @@ function __tmux_dispose_restored --description 'Post-restore: keep and stamp cla
             # its pane moves on -- observed live, a session still called
             # `tmux-lives` whose pane had been in ~/workspace/neuro for days.
             tmux set-option -t "=$s:" @tmux_auto_name "$s" 2>/dev/null
+            # The chooser lists it as claude's by this mark (see __tcz_set_claude_ran), which a save does not keep.
+            tmux set-option -F -t "=$s:" @tmux_lives_claude_ran '#{pane_current_path}' 2>/dev/null
             continue
         end
         if __tmux_session_is_idle "$s"
