@@ -70,8 +70,7 @@ sourced at fragment load and re-applied on non-ShellFish attach; `setup conf edi
 *after* the style setup so it wins).
 
 **TPM loads plugins AFTER our fragment**, so a plugin silently wins every conflict with it — why
-`tmux-sensible` was dropped rather than fought; its three settings worth keeping were ported into the
-fragment: `set -s escape-time 0`, `focus-events on`, `display-time 4000`.
+`tmux-sensible` was dropped and its three useful settings ported into the fragment.
 
 ---
 
@@ -121,12 +120,12 @@ for t in tests/test-*.fish; fish $t; end          # then again with: fish --no-c
   notice, grep the log. Re-running repeats the backgrounding; killing a run leaks its test servers.
 - **Never** wrap the suite in a shell `timeout` — it truncates with no trailer and reads as a false clean.
 - Capture failures with `grep -E '^FAIL'`, **never `tail -1`** — that hides which assertion fired.
-- Current: **9/9 `ALL PASS` in both modes.** `test-tmux-install.fish` reports **963 plain / 962 `--no-config`**
+- Current: **9/9 `ALL PASS` in both modes.** `test-tmux-install.fish` reports **971 plain / 970 `--no-config`**
   on every host. **The 1-count delta between modes is BY DESIGN** (one isolation assertion gated on plain
   fish) — do not "fix" it.
 - `test-tmux-categorize.fish` and `test-tmux-auto.fish` print `ALL PASS` with **no count** — judge by the
   absence of `FAIL` lines. Only `test-tmux-install.fish`, `test-generic.fish` (3) and
-  `test-tmux-status.fish` (4) report numbers.
+  `test-tmux-status.fish` (18) report numbers.
 - Sweep leaked `-L` sockets from `/tmp/tmux-1000/` after heavy runs. **Never touch `default`**; leave
   `neurotest*` alone. Killing a tmux server does **not** unlink its socket file.
 
@@ -140,8 +139,6 @@ Load-bearing details, each of which was a bug once:
 - Mode is preserved across the re-exec via `test (count $fish_function_path) -gt 0`.
   **`set -q __fish_initialized` is a trap** — it is itself a universal, so in the child's fresh store it
   reads unset under plain fish too, misclassifying every run as `--no-config`.
-- The interpreter is pinned with `set -l fish_bin (status fish-path)` (a command substitution in command
-  position is a syntax error).
 - `test-generic.fish` greps every suite for the **anchor line** `if not set -q TMUX_LIVES_TEST_UVARS`, not
   the bare name (a comment mentioning it defeated the first version).
 
@@ -150,7 +147,7 @@ Load-bearing details, each of which was a bug once:
 pinned to the suite's `-L` socket with `-f /dev/null`, `TMUX`/`TMUX_PANE` erased, a recorder categorizer
 stub. Copy that prologue into any new suite. See `[[tmux_test_isolation]]`.
 
-**A third $HOME seam, guarded:** `tmux_lives_render_cache_dir` — the categorize and install suites set it.
+**A third $HOME seam:** `tmux_lives_render_cache_dir` — the categorize and install suites set it.
 ⚠ The directory is shared (the landing app keeps `projects.tsv` there): its prune deletes only
 `<digits>-<hex6>.tsv` files. Any suite that can start a landing app must export
 `tmux_lives_claude_projects_dir` / `tmux_lives_project_cache` (auto, categorize, install do). Real-cache
@@ -183,8 +180,7 @@ Sessions are born in the **invoking shell's cwd**, except `__tcz_commandeer`, wh
 call site (not inside `__tcz_new_general`'s other, real-cwd caller) — reached via `client-session-changed` →
 `run-shell`, which executes at the tmux **server's** cwd, wherever the server was started.
 
-Restored claude breadcrumbs **are stamped** (`@tmux_auto_name`) — unstamped, a name froze at save time
-while its pane moved on. The breadcrumb branch still `continue`s past the idle-kill; that half is
+Restored claude breadcrumbs **are stamped** (`@tmux_auto_name`, and the claude mark). The breadcrumb branch still `continue`s past the idle-kill; that half is
 load-bearing. **A claimed session is never revived** (resurrect drops options, so a copy loses its
 claim): the fragment's `@resurrect-hook-post-save-layout` runs `claims-save`, listing claimed sessions
 in `tmux-lives-claims` beside each save; dispose kills a listed one with no client.
@@ -199,8 +195,7 @@ claim, never ownership — a hand-named session still renders its *project* in t
 
 ## The status tick and its cost
 
-The status bar's `#(…)` job **is** the scheduler (no daemon) — it runs the categorizer's `tick` verb
-every `status-interval` (15).
+The status bar's `#(…)` job **is** the scheduler (no daemon): the `tick` verb every `status-interval` (15).
 
 **`status-right` is MERGED, not assigned.** tmux-continuum schedules its autosave by *prepending*
 `#(continuum_save.sh)` to `status-right`; a bare `set -g status-right` discarded it and silently killed
@@ -209,6 +204,9 @@ prefix is kept **only** if it is nothing but `#(…)` groups and whitespace — 
 test would weld a user's decorated `#(uptime) %H:%M` on forever, and tmux's *default* status-right must
 be dropped or we paint two clocks. Driven by a plain `run-shell`, which is **synchronous** in tmux 3.3a
 (only `-b` backgrounds).
+
+**An app's own `status-right`** (the Neurotto CLI's) hides the global one: the clock cap then shows our copy,
+`@tmux_lives_right`. `@tmux_lives_state` (session, styled text) is an app's state, after the name.
 
 `set -ga update-environment` is guarded per name with `show -gv` + `grep -qx` — **`show -gv` prints one
 name per line**, so `-x` is exact and load-bearing (a substring match lets `LC_TERMINAL_VERSION` satisfy
@@ -233,11 +231,9 @@ impossible to notice missing. `@tmux_lives_display` deliberately stays **live** 
 (per-tty cache in `@tmux_lives_emit_<tty>_{title,color}`); discrete events force-emit.
 `__tcz_set_claude_opt` dedups for the same reason: **any** bar redraw re-emits the cursor (the strobe, below).
 
-⚠ **Empty-cache gotcha:** `test "$x" = (__tcz_emit_get …)` **throws** when nothing is cached (fish
-zero-word command substitution) — capture into a var first: `set -l cached (…); test "$x" = "$cached"`.
+⚠ `test "$x" = (__tcz_emit_get …)` **throws** when nothing is cached: capture into a variable, then quote it.
 
-Verified in production (`[[tick_tmux_call_batching]]`). A tick self-rate-limit was **DROPPED unbuilt**
-(2026-09-14, user's call) — `[[tick_self_rate_limit]]`.
+Details: `[[tick_tmux_call_batching]]`. A tick self-rate-limit was **DROPPED unbuilt** (user's call).
 
 ---
 
@@ -383,9 +379,8 @@ The theme picker and the switcher (the landing app in switch mode) are `display-
 4. **Rendering.** Colour-decode is memoized per process and the gamut clamp no longer forks `seq`; the
    scheme list reads the render cache (above).
 
-**tmux 3.3a DROPS app-sent DECSET 2026** (a bogus `?9999` behaves identically — tmux does not forward
-private modes it doesn't implement), so the sync wrapper never reaches ShellFish there — it paints
-progressively, the symptom is *stuttering*, not a frozen screen.
+**tmux 3.3a DROPS app-sent DECSET 2026**, so the sync wrapper never reaches ShellFish there: it paints
+progressively, and the symptom is *stuttering*, not a frozen screen.
 
 **Seed editor:** `a` = "show me what this seed does" (rebuild strips, stay in editor); `⏎` = "this is
 the seed — apply it and let me out" — both **local**, no tmux option, no tab OSC; applying the seed is
@@ -406,9 +401,8 @@ detection, bare cold-start on first attach.
 `/usr/bin/pgrep` delegates to the `sysmond` **root daemon**, walking every process *and thread* per call,
 with the cost **invisible from inside**. `pgrep` is **absent from the file entirely** — `[[macos_pgrep_sysmond]]`.
 
-**On macOS a native-install claude pane's `pane_current_command` is its version (`2.1.270`)**, with the
-real `claude` a child of the pane pid. Detect claude with `__tcz_pane_is_claude`, never a literal cmd
-match (it left the bar's ✦ empty on every macwork session).
+**On macOS a native-install claude pane's `pane_current_command` is its version (`2.1.270`)**. Detect claude
+with `__tcz_pane_is_claude`, never a literal cmd match.
 
 **Two settled dead ends — do not re-chase:**
 - **`reattach-to-user-namespace` as `default-command` is a proven no-op** (macOS 26.5.2):
@@ -515,8 +509,7 @@ per-tab `_landing-N` chooser (`general`, then `claude`: live sessions, then one 
   land every client, then kill; shared with `close` and the app's `x`). Hook is `#{q:…}`-quoted with a
   `|| tmux kill-pane` fallback. ⚠ The handler resolves the session from the **pane id** (a tick can
   rename it mid-close); categorize never renames a session whose active pane is dead.
-  **`detach-on-destroy off` is refuted** (MRU session first). `remain-on-exit` and the three hooks are
-  server-global: `off` and teardown restore them.
+  **`detach-on-destroy off` is refuted** (MRU session first). `off` and teardown restore `remain-on-exit` and hooks.
 - **Creation** — `__tcz_landing_new [client]` retries a lost name race; a failed switch kills only its own
   session, by id. Login/`picker` run `landing-new` then `exec tmux attach-session`; they and `close` go
   legacy on no name or **no managed fragment** (nothing would clean up). `picker -t` keeps take-over.
@@ -538,8 +531,9 @@ per-tab `_landing-N` chooser (`general`, then `claude`: live sessions, then one 
   Paint: top line, badge + legend, header line, frame, in the mode color (203/37).
   `landing switch <client> [--take]` = the switcher: no settle, Esc/actions
   close it, `x` on the current session lands the client.
-- **v4.1** — `parked` = a live session, no claude, its active pane in a known project (discovered or hidden,
-  never a generic folder; `__tcz_landing_projects_at`, also the busy rule): after the claude rows, faint,
+- **v4.1** — `parked` = a live session, no claude, whose mark `@tmux_lives_claude_ran` (the project claude last
+  ran in; one session per project has it; the categorizer's pass writes it) is the known project its active
+  pane is in (`__tcz_landing_projects_at`, also the busy rule): after the claude rows, faint,
   `[exited]` (it gives way to the name), its project off the idle rows. Pointer =
   `__tcz_landing_frame_glyphs[5]` in the rail cell (tests read the list); the band (`__tcz_theme band`,
   `band-edge` at both ends) lies behind the text only. The pointer follows a session across a category change.
@@ -555,8 +549,11 @@ per-tab `_landing-N` chooser (`general`, then `claude`: live sessions, then one 
 - **Input** — a key acts only alone: with more already pending it is typed-ahead or pasted text (ShellFish
   types `cd "<dir>"`⏎ into each new tab), drained to a 0.3 s gap unless a held move; CR LF is one ⏎. In a
   landing's first second (`settle`) a lone key waits 0.3 s, then acts; text without its ⏎ owes one, and an ⏎
-  typed before the first paint is dropped. `s` bypasses all of it.
-- **Search** (`s`) — open = `__tcz_lp_find` is set; `__tcz_popup_readkey text` returns `+<char>`/`back`;
+  typed before the first paint is dropped. Tab and Space (search) bypass all of it.
+- **Launch** (backtick) — `setup launch <command>` → `@tmux_lives_launch`; `__tcz_landing_launch` switches to the
+  session named like its first word, first running the command outside tmux with no terminal (10 s at most). ⚠ It
+  reaches the DEFAULT socket: a test or probe of it sets `TMUX_TMPDIR`.
+- **Search** (Tab or Space, until he keeps one) — open = `__tcz_lp_find` is set; `__tcz_popup_readkey text` returns `+<char>`/`back`;
   `__tcz_landing_find` ranks the rows, `__tcz_lp_hits` are the matches (bold teal, redrawn over the memo, never
   rebuilt); the list is `--all` while it lasts, and Esc restores pointer and fold.
 
@@ -569,11 +566,12 @@ per-tab `_landing-N` chooser (`general`, then `claude`: live sessions, then one 
 
 ---
 
-## Current state — 2026-12-15
+## Current state — 2026-12-17
 
-Chooser v4.1 is live on rocket and macwork. Search (`s`) and the early-key fix are merged, awaiting `fisher
-update` on both. **Next:** the workspace-TUI sidebar (`[[landing-session]]`). ⛔ Vault on hold since 12-08: the
-landing spec's vault copy is pending.
+Live on both machines: chooser v4.1, search, early keys. Merged 12-17, awaiting `fisher update`: the claude mark,
+the bar contract, Tab/Space search, backtick launch. **Open:** which search key he keeps; Neurotto's half of the
+bar (its painter, and a landing on exit). **Next:** the workspace-TUI sidebar (`[[landing-session]]`). ⛔ Vault on
+hold since 12-08: the landing spec's vault copy is pending.
 
 **Autostart needs a terminal and skips VS Code** (`__tmux_should_autostart`; why: `[[landing-session]]`).
 
@@ -592,7 +590,6 @@ Target: the seed **verbatim** + its shades + greys (colour calls are Claude's); 
 
 ### Open
 
-- README's `--polarity`/`--range` retired-settings line — unverified.
 - **Login hardening pending** (a `has-session` guard before the attach `exec`); detach ends SSH: skip (12-01).
 - Can-wait minors, iTerm2 real host, `close`'s help row, the rehearsal recipe: `[[landing-session]]`.
 

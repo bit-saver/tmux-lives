@@ -1,4 +1,6 @@
 /artifacts/
+# Files the owner leaves for a session to look at
+/user/
 *.bak
 # Added by code-review-graph
 .code-review-graph/
