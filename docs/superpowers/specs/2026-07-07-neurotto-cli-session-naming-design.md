@@ -64,6 +64,18 @@ A general safety net (protects any app, not just neurotto): when `__tcz_snapshot
 
 **Testing.** The verb against a fixture server with one claimed and one unclaimed session (the file lists exactly the claimed one; an empty file when none); the fragment carries the hook line with the categorizer path; dispose with a claims file kills the listed clientless session and keeps a listed session with a client, an unlisted live session and a breadcrumb; dispose with no claims file behaves as before.
 
+### Part 5 — an app's state on the bar (2026-12-17)
+
+**Why.** The Neurotto CLI painted a whole bar of its own into its session's `status-right` (a centered message, then the pane title and a clock) and `status-left`, a layout for tmux's default bar. tmux-lives draws its own bar and puts `status-right` inside the clock cap on the right, so the CLI's layout was drawn inside the cap: a stray block in the middle of the bar and `"[rocket] ./x/start.sh " 08:08 17-Dec-26` where the clock belongs.
+
+**Design.**
+- **The clock cap shows only our content.** `status-right` carries our clock and the jobs (the tick, continuum's autosave). When a session overrides it with anything else, the cap shows a copy of our content instead (`@tmux_lives_right`, written where `status-right` is installed), so the clock and the tick stay and an app cannot break the bar.
+- **An app has a place for its state:** the session option `@tmux_lives_state`, a styled tmux format, drawn right after the session's name in the middle (`Neurotto CLI ◆`). Unset or empty: nothing. It works for any session; the app owns the option, escapes what it did not write (`#` as `##`), and clears it.
+- **An app may still color the bar** for an alert with `status-style` on its session or window: the bar's middle takes it, and the caps' slanted edges meet it without a seam.
+- **Neurotto's half** (its own repo): `x/cli_status.sh` sets `@tmux_lives_state` (the diamond, and the message when there is one) and, for alerts, `status-style`; it stops setting `status-left`, `status-right`, their lengths and the window formats, and unsets what an older run left. On exit, a client with no previous session goes to a landing (`tmux-categorize.fish landing-new <client>`) instead of being detached.
+
+**Testing.** On an isolated server: the rendered bar of a session with a foreign `status-right` equals a plain session's but for the name; the state option shows after the name and nothing shows without it; with `status-style` set on the session the slants' background follows it.
+
 ## Where things live
 
 - **tmux-lives** `functions/tmux-categorize.fish`: `@tmux_lives_name` read in `__tcz_snapshot` (display) + the rename guard in `__tcz_categorize`; `__tcz_session_title` uses it; the `$__tcz_boring` list + the deprioritization in `__tcz_snapshot`.
