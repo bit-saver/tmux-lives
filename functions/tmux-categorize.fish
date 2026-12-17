@@ -612,17 +612,20 @@ function __tcz_status_right_merge --argument-names current ours --description 'p
     printf '%s\n' "$pre$ours"
 end
 
-function __tcz_status_right_install --argument-names color --description 'install our status-right content without discarding a foreign #() hook. Called from the managed fragment via run-shell (plain run-shell is SYNCHRONOUS in tmux 3.3a, so the value lands before the fragment finishes sourcing).'
+function __tcz_status_right_install --argument-names color --description 'install our status-right content without discarding a foreign #() hook, and a copy of it in @tmux_lives_right. Called from the managed fragment via run-shell (plain run-shell is SYNCHRONOUS in tmux 3.3a, so the value lands before the fragment finishes sourcing).'
     # Must reproduce byte-for-byte what the fragment used to assign, so that a
     # re-install replaces our old rendering rather than stacking a second copy —
     # this is what `setup color` relies on when the baked colour changes.
     set -l ours (string join '' '#{T:@tmux_lives_status_right}' \
         '#(fish --no-config ' $__tcz_self ' tick ' "'$color'" ')')
     set -l cur (tmux show -gv status-right 2>/dev/null)
-    tmux set -g status-right (__tcz_status_right_merge "$cur" "$ours")
+    set -l merged (__tcz_status_right_merge "$cur" "$ours")
+    tmux set -g status-right "$merged"
+    # A session's own status-right hides the global one, and a format cannot read past it: the bar shows this there.
+    tmux set -g @tmux_lives_right "$merged"
 end
 
-function __tcz_status_format --description 'pure: the status-format[0] string (all tunables are @options; right zone renders status-right so tick/continuum survive)'
+function __tcz_status_format --description 'pure: the status-format[0] string (all tunables are @options; right zone renders status-right so tick/continuum survive). An app cannot break it with its own status-right, colors it with status-style, and shows its state after the name with @tmux_lives_state.'
     # PUA glyphs via codepoints (never paste literal PUA): powerline slants.
     set -l slantR (printf '\U0000e0b0')   # right-pointing, closes a left-anchored cap
     set -l slantL (printf '\U0000e0b2')   # left-pointing, opens a right-anchored cap
@@ -631,12 +634,17 @@ function __tcz_status_format --description 'pure: the status-format[0] string (a
     set -l glyph '#{?#{==:#{@tmux_lives_host_kind},remote},#{@tmux_lives_glyph_remote},#{@tmux_lives_glyph_local}}'
     set -l win '#{W:#{T:window-status-format}#{?window_end_flag,,#{T:window-status-separator}},#{T:window-status-current-format}#{?window_end_flag,,#{T:window-status-separator}}}'
     set -l id (__tcz_status_identity)
-    # host cap (far left): styled segment + slant into the bar, then the window list (flat)
-    set -l hostcap "#[fg=#{@tmux_lives_cap_fg},bg=$capbg] $glyph #{host_short} #[fg=$capbg,bg=#{@tmux_lives_bar_bg},none]$slantR#[default]"
-    # centre: prefix chevron, else resize badge, else identity
-    set -l centre "#{?client_prefix,❯ ,}#{?#{==:#{client_key_table},tmuxlives-resize},◇ RESIZE ◇  #[fg=#{@tmux_lives_cap_fg}]arrows move · x kill · esc/enter done,#[fg=#{@tmux_lives_text_fg}]$id#[fg=default]}"
-    # clock cap (far right): slant opening the cap, then status-right (tick + continuum live here)
-    set -l clockcap "#[fg=$capbg,bg=#{@tmux_lives_bar_bg}]$slantL#[fg=#{@tmux_lives_cap_fg},bg=$capbg] #{T;=/#{status-right-length}:status-right} #[default]"
+    # An app's state, as styled text after the name; its style ends with it.
+    set -l state '#{?#{!=:#{@tmux_lives_state},}, #{@tmux_lives_state}#[default],}'
+    # host cap (far left): styled segment + slant into the bar, then the window list (flat). bg=default is the bar's
+    # own background, a session's status-style included.
+    set -l hostcap "#[fg=#{@tmux_lives_cap_fg},bg=$capbg] $glyph #{host_short} #[fg=$capbg,bg=default,none]$slantR#[default]"
+    # centre: prefix chevron, then the resize badge, else identity + state
+    set -l centre "#{?client_prefix,❯ ,}#{?#{==:#{client_key_table},tmuxlives-resize},◇ RESIZE ◇  #[fg=#{@tmux_lives_cap_fg}]arrows move · x kill · esc/enter done,#[fg=#{@tmux_lives_text_fg}]$id$state#[fg=default]}"
+    # clock cap (far right): slant opening the cap, then status-right (tick + continuum live here), or our copy of it
+    # where an app set its own. One of the two is expanded, so a job in both runs once.
+    set -l right '#{?#{m:*tmux-categorize*,#{status-right}},#{T;=/#{status-right-length}:status-right},#{T;=/#{status-right-length}:@tmux_lives_right}}'
+    set -l clockcap "#[fg=$capbg,bg=default]$slantL#[fg=#{@tmux_lives_cap_fg},bg=$capbg] $right #[default]"
     echo "#[align=left]$hostcap $win#[align=centre]$centre#[align=right]$clockcap"
 end
 

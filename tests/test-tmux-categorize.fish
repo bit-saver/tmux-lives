@@ -2703,9 +2703,6 @@ t "sf host cap shows hostname" yes (string match -q '*#{host_short}*' -- "$SF"; 
 t "sf prefix shows chevron via client_prefix" yes (string match -q '*#{?client_prefix,*❯*' -- "$SF"; and echo yes; or echo no)
 t "sf resize badge via key-table" yes (string match -q '*#{?#{==:#{client_key_table},tmuxlives-resize},*◇ RESIZE ◇*' -- "$SF"; and echo yes; or echo no)
 t "sf caps recolor on prefix/resize" yes (string match -q '*#{@tmux_lives_prefix_color}*' -- "$SF"; and string match -q '*#{@tmux_lives_resize_color}*' -- "$SF"; and string match -q '*#{@tmux_lives_cap_bg}*' -- "$SF"; and echo yes; or echo no)
-# the powerline slants must taper the cap INTO the bar bg (not bg=default, which is a notch)
-t "sf slants transition to @tmux_lives_bar_bg" yes (string match -q '*bg=#{@tmux_lives_bar_bg}*' -- "$SF"; and echo yes; or echo no)
-t "sf caps no longer taper to bg=default" yes (string match -q '*bg=default*' -- "$SF"; and echo no; or echo yes)
 
 # --- identity collapse (behavioral, private -L socket): a --name-derived claude
 #     session shows a single readable "✦ name", NOT the redundant "slug ✦ name".
@@ -12715,7 +12712,7 @@ __tcg_screen_has $tpp '*b seed*' 30
 command tmux -L $sock send-keys -t $tpp a
 set -l tpprev ''
 for i in (seq 50)
-    set tpprev (command tmux -L $sock show -gv @tmux_lives_bar_bg 2>/dev/null)
+    set tpprev (command tmux -L $sock show -gv status-style 2>/dev/null | string match -rg '^bg=(#[^,]+)')
     test -n "$tpprev"; and break
     sleep 0.1
 end
@@ -12733,7 +12730,7 @@ for i in (seq 50)
     contains -- $tpp (command tmux -L $sock list-panes -a -F '#{pane_id}' 2>/dev/null); or begin; set tpgone 1; break; end
     sleep 0.1
 end
-set -l tpafter (command tmux -L $sock show -gv @tmux_lives_bar_bg 2>/dev/null)
+set -l tpafter (command tmux -L $sock show -gv status-style 2>/dev/null | string match -rg '^bg=(#[^,]+)')
 set -l tpd1 (test -n "$tpwant"; and test "$tpprev" != "$tpwant"; and echo 1; or echo 0)
 t "theme picker: below the floor Enter does nothing, and Esc reverts the live preview to the opening theme and closes" "1 1 1 $tpwant" "$tpd1 $tpstill $tpgone $tpafter"
 cleanup

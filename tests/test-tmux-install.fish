@@ -198,6 +198,9 @@ t "status-right: our own part is installed"             1 (string match -q '*@tm
 t "status-right: the clock @var is adjacent to the tick" 1 (string match -q "*#{T:@tmux_lives_status_right}#(fish --no-config *tick '#1f6feb')*" -- "$sr"; and echo 1; or echo 0)
 t "status-right: our part appears exactly once"         1 (count (string match -ra '@tmux_lives_status_right' -- "$sr"))
 t "status-right: the foreign hook appears exactly once" 1 (count (string match -ra 'FOREIGN_HOOK' -- "$sr"))
+# The copy the bar shows in a session with a status-right of its own.
+set -l srcopy (command tmux -L $uesock show -gv @tmux_lives_right 2>/dev/null)
+t "status-right: @tmux_lives_right is the same content" "$sr" "$srcopy"
 command tmux -L $uesock kill-server 2>/dev/null; rm -f $uefile
 # And the fragment must no longer carry either unconditional form. Anchor at the START
 # of a LINE and keep the render as a LIST (no `string collect`): the guarded append
@@ -281,10 +284,9 @@ t "fragment current-format keeps bold + active role, no claude tint" yes (string
 # vacuous duplicate is dropped rather than kept alongside it.
 t "fragment seeds host-kind + glyph + accent @options" yes (string match -q '*@tmux_lives_host_kind*' -- "$BAR"; and string match -q '*@tmux_lives_glyph_remote*' -- "$BAR"; and string match -q '*@tmux_lives_prefix_color*' -- "$BAR"; and echo yes; or echo no)
 # cap bg is now a flat legacy neutral (theme off / no usable seed) — the v2 palette-accent
-# cap wiring (argv[12..16] cap/vividness/wheel/role) is gone; only bar_bg/status-style remain.
+# cap wiring (argv[12..16] cap/vividness/wheel/role) is gone; only status-style remains.
 t "fragment cap bg is the legacy neutral (quoted)" yes (string match -q "*@tmux_lives_cap_bg 'colour238'*" -- "$BAR"; and echo yes; or echo no)
-t "fragment seeds @tmux_lives_bar_bg (= bar bg, for the slant transition)" yes (string match -q "*@tmux_lives_bar_bg '#5793f0'*" -- "$BAR"; and echo yes; or echo no)
-t "fragment still sets status-style (shellfish color)" yes (string match -q '*set -g status-style*' -- "$BAR"; and echo yes; or echo no)
+t "fragment still sets status-style (shellfish color)" yes (string match -q '*set -g status-style bg=#5793f0,*' -- "$BAR"; and echo yes; or echo no)
 # cursor-style (arg 11): a steady style fixes the ShellFish cursor flicker; '' leaves tmux alone
 set -g FRAGCUR (__tmux_lives_render_fragment /x/cat.fish S M-s '' 0 M-m M-t M-r C-M-a C-M-s block | string collect)
 t "fragment seeds cursor-style when set" yes (string match -q '*set -g cursor-style block*' -- "$FRAGCUR"; and echo yes; or echo no)
@@ -370,18 +372,10 @@ t "sync is positional 18 after the v6 recipe adds a fifth theme field" yes (stri
 set -g A6FRAG (__tmux_lives_render_fragment /tmp/cat.fish S M-s '#5fab40' 0 M-m M-t M-r C-M-a C-M-s block M-k mono 0.55 0.11 0.50 deep 'xterm*')
 t "fragment: syncterm at argv 18 still emits the sync feature line" 1 (string match -q '*xterm*:sync*' -- "$A6FRAG"; and echo 1; or echo 0)
 t "fragment: a themed render sets status-style from the v6 palette" 1 (string match -q '*set -g status-style bg=#434841*' -- "$A6FRAG"; and echo 1; or echo 0)
-# NB the brief's own pattern omits the single-quoting the codebase requires around
-# every color @option (an unquoted #hex is read as a tmux COMMENT — see the
-# "QUOTE the values" note above __tmux_lives_render_fragment's @tmux_lives_bar_bg
-# line); a bare `#434841` with no quotes never appears in the real output, so the
-# pattern below carries the quotes the emitted line actually has.
-t "fragment: the recipe reaches the bar bg option" 1 (string match -q "*@tmux_lives_bar_bg '#434841'*" -- "$A6FRAG"; and echo 1; or echo 0)
 # An empty mode still means legacy, exactly as an empty relationship did.
 set -g A6FRAGOFF (__tmux_lives_render_fragment /tmp/cat.fish S M-s '#5fab40' 0 M-m M-t M-r C-M-a C-M-s block M-k off 0.55 0.11 0.50 deep 'xterm*')
-# Same quoting correction as above — an unquoted pattern would never match ANY
-# real output (themed or not) and this "0" would pass vacuously for the wrong
-# reason, proving nothing about the off-path specifically.
-t "fragment: theme off still takes the legacy path" 0 (string match -q "*@tmux_lives_bar_bg '#434841'*" -- "$A6FRAGOFF"; and echo 1; or echo 0)
+set -l a6ss (string match -r 'set -g status-style .*' -- $A6FRAGOFF)
+t "fragment: theme off still takes the legacy path" "set -g status-style "(__tmux_lives_derive_status '#5fab40' 0) "$a6ss"
 t "fragment: theme off still emits the sync feature line" 1 (string match -q '*xterm*:sync*' -- "$A6FRAGOFF"; and echo 1; or echo 0)
 
 # --- picker-seed-section Task 1: the picker opens at a percentage height, not a fixed 26 ----------
@@ -405,7 +399,7 @@ set -g A6SOCK "tl6-$fish_pid"
 command tmux -f /dev/null -L $A6SOCK new-session -d -s probe -c $HOME 'sleep 60' 2>/dev/null
 set -g tmux_lives_tmux_socket $A6SOCK
 __tmux_lives_theme_apply_live mono 0.55 0.11 0.50 deep
-t "apply_live: 5 args push the v6 palette's bar" '#434841' (command tmux -L $A6SOCK show -gv @tmux_lives_bar_bg 2>/dev/null)
+t "apply_live: 5 args push the v6 palette's bar" 'bg=#434841' (command tmux -L $A6SOCK show -gv status-style 2>/dev/null | string split -f1 ,)
 t "apply_live: 5 args push the v6 palette's cap" '#638557' (command tmux -L $A6SOCK show -gv @tmux_lives_cap_bg 2>/dev/null)
 t "apply_live: 5 args push the v6 palette's tabs" '#53654d' (command tmux -L $A6SOCK show -gv @tmux_lives_tabs_color 2>/dev/null)
 t "apply_live: the mark stays the seed verbatim" (__tmux_lives_seed_hex (__tmux_lives_key tmux_lives_bar_color '')) (command tmux -L $A6SOCK show -gv @tmux_lives_mark_fg 2>/dev/null)
@@ -437,7 +431,9 @@ printf '%s\n' $BARR > /tmp/tli-barrfrag-$fish_pid.conf
 t "real bar fragment parses (source-file rc0)" 0 (command tmux -L $brsock source-file /tmp/tli-barrfrag-$fish_pid.conf 2>/dev/null; echo $status)
 # the legacy neutral cap bg must SURVIVE the source (quoted, so it isn't eaten as a comment).
 t "real: cap bg option stored (legacy neutral)" colour238 (command tmux -L $brsock show -gv @tmux_lives_cap_bg 2>/dev/null)
-t "real: status-format[0] stored non-empty" 1 (test -n (command tmux -L $brsock show -gv status-format[0] 2>/dev/null); and echo 1; or echo 0)
+set -l brsf (command tmux -L $brsock show -gv status-format[0] 2>/dev/null)
+set -l brwant (fish --no-config $realcat status-format)
+t "real: status-format[0] survives the source whole, as the verb prints it" "$brwant" "$brsf"
 command tmux -L $brsock kill-server 2>/dev/null; rm -f /tmp/tli-barrfrag-$fish_pid.conf
 # baseline no longer owns the layout (fragment's status-format[0] does)
 set -g BT (__tmux_lives_baseline_template | string collect)
@@ -446,10 +442,6 @@ t "baseline no longer sets window-status-format" yes (string match -q '*window-s
 t "baseline still sets the clock @var" yes (string match -q '*@tmux_lives_status_right*' -- "$BT"; and echo yes; or echo no)
 t "baseline keeps status-right-length (referenced by the new right zone)" yes (string match -q '*status-right-length*' -- "$BT"; and echo yes; or echo no)
 t "baseline clock is date-first (date then time)" yes (string match -q '*@tmux_lives_status_right "%b %-d · %-I:%M %p*' -- "$BT"; and echo yes; or echo no)
-# derive helper: just the bg hex of the derived status-style
-t "derive_status_bg: lighter #1f6feb" "#5793f0" (__tmux_lives_derive_status_bg "#1f6feb" 0)
-t "derive_status_bg: darker #1f6feb"  "#1753b0" (__tmux_lives_derive_status_bg "#1f6feb" 1)
-t "derive_status_bg: named -> empty"  ""        (__tmux_lives_derive_status_bg "red" 0)
 # OKLCH conversion core (validated reference values; lock fish output if ±1)
 set -g OK (__tmux_lives_rgb_to_oklch (__tmux_lives_hex_to_rgb01 "#ff0000"))
 t "oklch #ff0000 L" "0.627955" $OK[1]
@@ -764,7 +756,7 @@ set -g tmux_lives_tmux_socket $T3SOCK
 set -l t3direct (__t3_render_bak $t3seed mono 0.55 0.11 0.50 deep)
 __tmux_lives_theme_apply_live mono 0.55 0.11 0.50 deep
 t "apply_live (recipe already warmed by theme_list, above): renders NOTHING -- shares theme_list's disk cache entry" 0 $__t3_render_probe
-t "apply_live's pushed bar colour matches the independently-rendered palette (correct, not just cheap)" "$t3direct[1]" (command tmux -L $T3SOCK show -gv @tmux_lives_bar_bg 2>/dev/null)
+t "apply_live's pushed bar colour matches the independently-rendered palette (correct, not just cheap)" "bg=$t3direct[1]" (command tmux -L $T3SOCK show -gv status-style 2>/dev/null | string split -f1 ,)
 command tmux -L $T3SOCK kill-server 2>/dev/null
 set -e tmux_lives_tmux_socket
 set -e tmux_lives_bar_color
@@ -1609,7 +1601,6 @@ t "off: cap is the legacy neutral (v2 engine gone)" yes (string match -q "*set -
 set -g TON (__tmux_lives_render_fragment /x/cat.fish S M-s "#485b3c" 0 M-m M-t M-r C-M-a C-M-s block M-k mono 0.55 0.11 0.50 deep | string collect)
 set -g TONPAL (__tmux_lives_theme_render "#485b3c" mono 0.55 0.11 0.50 deep)
 t "on: status-style = bar+windows samples" yes (string match -q "*set -g status-style bg=$TONPAL[1],fg=$TONPAL[5]*" -- "$TON"; and echo yes; or echo no)
-t "on: bar_bg is the bar sample (quoted)" yes (string match -q "*set -g @tmux_lives_bar_bg '$TONPAL[1]'*" -- "$TON"; and echo yes; or echo no)
 t "on: sep_fg role"   yes (string match -q "*set -g @tmux_lives_sep_fg '$TONPAL[2]'*" -- "$TON"; and echo yes; or echo no)
 t "on: tabs_color emitted (Phase-2 consumer)" yes (string match -q "*set -g @tmux_lives_tabs_color '$TONPAL[3]'*" -- "$TON"; and echo yes; or echo no)
 t "on: active_fg emitted (paints the current window)" yes (string match -q "*set -g @tmux_lives_active_fg '$TONPAL[4]'*" -- "$TON"; and echo yes; or echo no)
@@ -2111,7 +2102,6 @@ set -gx tmux_lives_tmux_socket $thsock
 # documents with literal constants.
 set -U tmux_lives_theme ember
 __tmux_lives_theme_apply_live
-t "theme live-applies bar_bg (legacy: relationship isn't a v6 mode)" (__tmux_lives_derive_status_bg '#485b3c' 0) (command tmux -L $thsock show -gv @tmux_lives_bar_bg 2>/dev/null)
 t "theme live-applies sep_fg (legacy)" default (command tmux -L $thsock show -gv @tmux_lives_sep_fg 2>/dev/null)
 t "theme live-applies tabs_color (legacy)" '' (command tmux -L $thsock show -gv @tmux_lives_tabs_color 2>/dev/null)
 t "theme live-applies active_fg (legacy)" default (command tmux -L $thsock show -gv @tmux_lives_active_fg 2>/dev/null)
@@ -2119,7 +2109,7 @@ t "theme live-applies cap_bg (legacy)" colour238 (command tmux -L $thsock show -
 t "theme live-applies text_fg (legacy)" default (command tmux -L $thsock show -gv @tmux_lives_text_fg 2>/dev/null)
 # the legacy branch resets the mark to default too — it does not push the seed verbatim.
 t "theme live-applies mark_fg (legacy)" default (command tmux -L $thsock show -gv @tmux_lives_mark_fg 2>/dev/null)
-t "theme live-applies status-style (legacy)" (__tmux_lives_derive_status '#485b3c' 0) (command tmux -L $thsock show -gv status-style 2>/dev/null)
+t "theme live-applies status-style (legacy: relationship isn't a v6 mode)" (__tmux_lives_derive_status '#485b3c' 0) (command tmux -L $thsock show -gv status-style 2>/dev/null)
 # off: v2 values return, role seeds neutralize, cap writes work again
 __tmux_lives_theme_cmd off >/dev/null
 t "off stores the off token" off "$tmux_lives_theme"

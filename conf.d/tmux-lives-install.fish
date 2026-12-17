@@ -157,30 +157,21 @@ function __tmux_lives_render_fragment --description 'Emit the tmux.conf fragment
     # identity, below).
     set -a f "set -g window-status-current-format '#[bold]#[fg=#{@tmux_lives_active_fg}]#W#[fg=default]#[nobold]'"
     set -a f "set -g window-status-separator ' #[fg=#{@tmux_lives_sep_fg}]•#[fg=default] '"
-    # cap/accent colors. Themed: bar/cap are gradient samples. Legacy (theme off / no usable
-    # seed): bar bg = the ShellFish-derived status bg; the cap is a flat neutral (the v2
-    # geometric-harmony engine that used to pick a role color here is gone).
-    set -l barbg
-    set -l capbg
-    if test $themed -eq 1
-        set barbg $tpal[1]
-        set capbg $tpal[6]
-    else
-        set barbg (__tmux_lives_derive_status_bg $color $invert)   # the bar's own bg (status-style bg)
-        test -n "$barbg"; or set barbg colour236
-        set capbg colour238   # legacy neutral cap (theme off / no usable seed)
-    end
+    # cap/accent colors. Themed: the cap is a gradient sample. Legacy (theme off / no usable
+    # seed): a flat neutral (the v2 geometric-harmony engine that used to pick a role color
+    # here is gone). The bar's own background is status-style's, above.
+    set -l capbg colour238
+    test $themed -eq 1; and set capbg $tpal[6]
     set -l capfg (__tmux_lives_contrast_fg $capbg)                # readable fg for whichever cap shade/hue was picked
     # QUOTE the values: an unquoted #rrggbb hex is read as a tmux COMMENT (option set to empty). Single
     # quotes keep the '#5793f0' bg intact (harmless around the colourNNN default too).
-    set -a f "set -g @tmux_lives_bar_bg '$barbg'"                 # slant transition target (cap -> bar)
     set -a f "set -g @tmux_lives_cap_bg '$capbg'"
     set -a f "set -g @tmux_lives_cap_fg '$capfg'"
     if test $themed -eq 1
         set -a f "set -g @tmux_lives_sep_fg '$tpal[2]'"           # sep = accent-ring sample; the • separators
         set -a f "set -g @tmux_lives_tabs_color '$tpal[3]'"       # tabs = kin of bar+cap (v3.3); Phase 2 wires ShellFish OSC
         set -a f "set -g @tmux_lives_active_fg '$tpal[4]'"        # active = accent-ring sample; the current window's name
-        set -a f "set -g @tmux_lives_mark_fg '"(__tmux_lives_theme_mark "$barbg" "$seedhex")"'"   # the ✦ mark = the seed's home base, floored to stay visible on bar
+        set -a f "set -g @tmux_lives_mark_fg '"(__tmux_lives_theme_mark "$tpal[1]" "$seedhex")"'"   # the ✦ mark = the seed's home base, floored to stay visible on bar
         set -a f "set -g @tmux_lives_text_fg '$tpal[7]'"          # text = the bar's contrast side; centre identity
     else
         set -a f "set -g @tmux_lives_sep_fg default"
@@ -611,12 +602,6 @@ function __tmux_lives_derive_status --description 'css color + invert(0/1) -> "b
         set tr (math "round($r + (255 - $r) * 0.68)"); set tg (math "round($g + (255 - $g) * 0.68)"); set tb (math "round($b + (255 - $b) * 0.68)")
     end
     echo "bg=$hex,fg="(printf '#%02x%02x%02x' $tr $tg $tb)
-end
-
-function __tmux_lives_derive_status_bg --description 'css color + invert -> just the bg hex of the derived status-style (empty if unparseable)'
-    set -l ss (__tmux_lives_derive_status $argv[1] $argv[2])
-    test -n "$ss"; or return 0
-    string replace -rf '.*bg=([^,]+).*' '$1' -- $ss
 end
 
 # --- OKLCH conversion core (perceptual color space; feeds the v2 palette engine) ---
@@ -1853,7 +1838,6 @@ function __tmux_lives_theme_apply_live --description 'internal: push the effecti
     end
     if test (count $tpal) -eq 7
         __tmux_lives_theme_push status-style "bg=$tpal[1],fg=$tpal[5]"
-        __tmux_lives_theme_push @tmux_lives_bar_bg $tpal[1]
         __tmux_lives_theme_push @tmux_lives_sep_fg $tpal[2]
         __tmux_lives_theme_push @tmux_lives_tabs_color $tpal[3]
         __tmux_lives_theme_push @tmux_lives_active_fg $tpal[4]
@@ -1875,9 +1859,6 @@ function __tmux_lives_theme_apply_live --description 'internal: push the effecti
     # legacy (theme off, or no usable seed): derived bar + neutral cap + no-op role seeds
     set -l ss (__tmux_lives_derive_status (__tmux_lives_key tmux_lives_bar_color '') (__tmux_lives_key tmux_lives_status_invert 0))
     test -n "$ss"; and __tmux_lives_theme_push status-style $ss
-    set -l barbg (__tmux_lives_derive_status_bg (__tmux_lives_key tmux_lives_bar_color '') (__tmux_lives_key tmux_lives_status_invert 0))
-    test -n "$barbg"; or set barbg colour236
-    __tmux_lives_theme_push @tmux_lives_bar_bg $barbg
     __tmux_lives_theme_push @tmux_lives_cap_bg colour238
     __tmux_lives_theme_push @tmux_lives_cap_fg (__tmux_lives_contrast_fg colour238)
     __tmux_lives_theme_push @tmux_lives_sep_fg default
