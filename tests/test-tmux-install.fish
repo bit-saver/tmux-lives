@@ -1677,9 +1677,11 @@ rm -f $fragment
 set -e wf17src; set -e wf17line
 
 # landing session (Task 4): a 19th arg, the kill switch, appended after syncterm.
-t "write_fragment's call site passes exactly 19 args to render_fragment" 19 (count $_WF17_ARGV)
+# Then the launch command, a 20th.
+t "write_fragment's call site passes exactly 20 args to render_fragment" 20 (count $_WF17_ARGV)
 t "write_fragment's call site: arg 18 is tmux_lives_sync_terminals" tmux_lives_sync_terminals "$_WF17_ARGV[18]"
 t "write_fragment's call site: arg 19 is tmux_lives_landing" tmux_lives_landing "$_WF17_ARGV[19]"
+t "write_fragment's call site: arg 20 is tmux_lives_launch" tmux_lives_launch "$_WF17_ARGV[20]"
 set -e _WF17_ARGV
 
 # themed fragment parses on a real -L server and the options land
@@ -3143,6 +3145,61 @@ set -U tmux_lives_landing no
 t "I-5: a garbage stored value ('no') -> status OFF, same rule render uses" "landing: OFF" (tmux-lives setup landing status | string collect)
 set -e tmux_lives_landing
 functions -e __tmux_lives_write_fragment; functions -c __tl_land_wf_bak __tmux_lives_write_fragment; functions -e __tl_land_wf_bak
+
+# --- setup launch: the app the chooser's backtick key opens ---
+t "setup help lists launch, after landing" "landing launch" (string match -rg '^(landing|launch) ' -- (__tmux_lives_setup_help_lines) | string join ' ')
+functions -c __tmux_lives_setup_dispatch __tl_lnch_sd_bak
+function __tmux_lives_setup_dispatch; set -g _tl_lnch_sd "$argv"; end
+set -g _tl_lnch_sd ''
+tmux-lives launch mycli --fast 2>/dev/null
+t "hidden: launch -> setup launch" "launch mycli --fast" "$_tl_lnch_sd"
+functions -e __tmux_lives_setup_dispatch; functions -c __tl_lnch_sd_bak __tmux_lives_setup_dispatch; functions -e __tl_lnch_sd_bak
+set -e _tl_lnch_sd
+# The fragment is written as write_fragment does, to a scratch file that a server of this suite's own sources.
+# - without its TPM line: plugins have no part in this
+# - write_fragment's own call site is checked above (arg 20)
+set -e tmux_lives_launch
+set -g lnsock tli-launch-$fish_pid
+set -g lnconf /tmp/tli-launch-$fish_pid.conf
+set -g lnbase $LBASE
+command tmux -L $lnsock -f /dev/null new-session -d 2>/dev/null
+functions -c __tmux_lives_write_fragment __tl_lnch_wf_bak
+function __tmux_lives_write_fragment
+    set -g _tl_lnch_writes (math $_tl_lnch_writes + 1)
+    __tmux_lives_render_fragment $lnbase on (__tmux_lives_key tmux_lives_launch '') | string replace -a /x/cat.fish /tmp/nope.fish | string match -v "run '~*" > $lnconf
+    command tmux -L $lnsock source-file $lnconf 2>/dev/null
+end
+function __tl_lnch_opt --description 'the option as the chooser reads it'
+    command tmux -L $lnsock show-options -gqv @tmux_lives_launch 2>/dev/null
+end
+set -g _tl_lnch_writes 0
+set -l ln0 (tmux-lives setup launch 2>/dev/null)
+t "setup launch: nothing set reads launch: none, and writes no fragment" "launch: none 0" "$ln0 $_tl_lnch_writes"
+set -l ln1 (tmux-lives setup launch mycli --fast 2>/dev/null) (tmux-lives setup launch 2>/dev/null)
+set -l ln1o (__tl_lnch_opt)
+t "setup launch <words>: one string in the universal, shown then and later, in the option after one fragment write" "1 mycli --fast|launch: mycli --fast launch: mycli --fast|mycli --fast|1" "$(count $tmux_lives_launch) $tmux_lives_launch|$ln1|$ln1o|$_tl_lnch_writes"
+# From the prompt to the command's own arguments, with what tmux's quoting or fish could change on the way.
+# - the tilde and $HOME are the command's to expand, in fish; the # opens no comment; mycli prints its arguments
+for ln in 'mycli "two words" $HOME #no' 'mycli \'$HOME #{pid} ~\' "say \\"it\\" \$5" a#b' '~/bin/mycli.sh --x ; true'
+    tmux-lives setup launch $ln >/dev/null 2>&1
+    set -l lnline (string match "*@tmux_lives_launch*" < $lnconf)
+    set -l lnopt (__tl_lnch_opt)
+    t "setup launch '$ln': the same in the universal, in one fragment line's option and as the setting reads" "$ln|1|$ln|launch: $ln" "$tmux_lives_launch|$(count $lnline)|$lnopt|$(tmux-lives setup launch 2>/dev/null)"
+    string match -q '~*' -- $ln; and continue
+    set -l lnargs (fish --no-config -c "function mycli; printf '<%s>' \$argv; end; $lnopt" 2>/dev/null)
+    set -l lnwant '<two words><'$HOME'>'
+    string match -q "*'*" -- $ln; and set lnwant '<$HOME #{pid} ~><say "it" $5><a#b>'
+    t "setup launch '$ln': ... and fish -c gives the command the arguments typed" "$lnwant" "$lnargs"
+end
+tmux-lives setup launch off >/dev/null 2>&1
+set -l ln2 (set -q tmux_lives_launch; and echo set; or echo unset)
+set -l ln2o (__tl_lnch_opt)
+set -l ln2s (tmux-lives setup launch 2>/dev/null)
+set -l ln2l (string match "*@tmux_lives_launch*" < $lnconf)
+t "setup launch off: the universal is gone, the open server's option is empty again" "unset||launch: none|set -g @tmux_lives_launch ''" "$ln2|$ln2o|$ln2s|$ln2l"
+functions -e __tmux_lives_write_fragment; functions -c __tl_lnch_wf_bak __tmux_lives_write_fragment; functions -e __tl_lnch_wf_bak __tl_lnch_opt
+command tmux -L $lnsock kill-server 2>/dev/null; rm -f $lnconf
+set -e _tl_lnch_writes lnsock lnconf lnbase
 
 
 # --- socket hygiene ---------------------------------------------------------

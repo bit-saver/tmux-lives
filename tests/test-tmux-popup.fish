@@ -645,8 +645,26 @@ for c in 'landing 79' 'landing 78' 'switch 92' 'switch 91'
     __tcz_landing_paint 0 30 $cm[2] 0 $cm[1] '' -- $BM > /dev/null
     set -a lgw (vis $__tcz_pe_prev[2])
 end
-t "paint: the landing legend, s search after ⏎ open, fits 79 columns" " LANDING  ↑↓ move   ⏎ open    s search  n new     r resume  x kill    d detach" "$lgw[1]"
-t "paint: the switcher's legend fits 92 columns; one column less cuts the last word of either" " SWITCHING  ↑↓ move   ⏎ open    s search  n new     r resume  x kill    d detach  esc close|d deta…|esc clo…" "$lgw[3]|$(string match -r 'd deta…$' -- $lgw[2])|$(string match -r 'esc clo…$' -- $lgw[4])"
+t "paint: the landing legend, ⇥␣ search after ⏎ open, fits 79 columns" " LANDING  ↑↓ move   ⏎ open    ⇥␣ search n new     r resume  x kill    d detach" "$lgw[1]"
+t "paint: the switcher's legend fits 92 columns; one column less cuts the last word of either" " SWITCHING  ↑↓ move   ⏎ open    ⇥␣ search n new     r resume  x kill    d detach  esc close|d deta…|esc clo…" "$lgw[3]|$(string match -r 'd deta…$' -- $lgw[2])|$(string match -r 'esc clo…$' -- $lgw[4])"
+# The launch key, with an app set (setup launch; the option as a refresh reads it, in the per-pass memo).
+set -g __tcz_tmux_loaded 1
+set -l lgl; set -l lglrc
+for c in 'landing 89 cli --fast' 'landing 88 cli' 'switch 102 ~/bin/my.app x' 'switch 101 my.app' 'landing 89 neurotto-cli' 'landing 89'
+    set -l cm (string split -m 2 ' ' -- $c)
+    set -g __tcz_tmux_g_launch "$cm[3]"
+    set -g __tcz_pe_prev; set -g __tcz_pe_force 1; set -e __tcz_lp_key
+    __tcz_landing_paint 0 30 $cm[2] 0 $cm[1] '' -- $BM > /dev/null
+    set -a lgl (vis $__tcz_pe_prev[2])
+end
+t "paint: with an app set the legend shows its key after the search, and fits 89 columns" " LANDING  ↑↓ move   ⏎ open    ⇥␣ search ` cli     n new     r resume  x kill    d detach|d deta…" "$lgl[1]|$(string match -r 'd deta…$' -- $lgl[2])"
+t "paint: ... the switcher's 102; a command's folder is left out and its dot is _, as in its session's name" " SWITCHING  ↑↓ move   ⏎ open    ⇥␣ search ` my_app  n new     r resume  x kill    d detach  esc close|esc clo…" "$lgl[3]|$(string match -r 'esc clo…$' -- $lgl[4])"
+t "paint: ... a name over 7 columns is cut, its gap kept; with none set there is no launch key" "⇥␣ search ` neurot… n new|⇥␣ search n new" "$(string match -r '⇥.*new' -- $lgl[5])|$(string match -r '⇥.*new' -- $lgl[6])"
+# A page already open shows a setting made meanwhile on its next refresh.
+set -g __tcz_tmux_g_launch cli
+for i in 1 2; __tcz_landing_paint 0 30 89 0 landing '' -- $BM > /dev/null; set -a lglrc $status; end
+t "paint: a frame that differs only in the app is painted; the same one again is not" "0 1 1" "$lglrc $(string match -q '*` cli*' -- (vis $__tcz_pe_prev[2]); and echo 1; or echo 0)"
+set -e __tcz_tmux_g_launch; set -e __tcz_tmux_loaded
 # A search takes the legend's place. BM's rows: g1, g2, cp, pi.
 set -g __tcz_pe_prev; set -g __tcz_pe_force 1; set -e __tcz_lp_key
 set -g __tcz_lp_find ''; set -g __tcz_lp_hits
@@ -817,6 +835,11 @@ for b in '\x7f' s n ''
     set -a rkto (printf $b | __tcz_popup_readkey timeout 2>/dev/null)
 end
 t "readkey timeout (non-regression): DEL is other, the letters their keys" "other s n timeout" "$rkto"
+set -l rksl
+for m in timeout ''
+    set -a rksl (printf ' ' | __tcz_popup_readkey $m 2>/dev/null) (printf '`' | __tcz_popup_readkey $m 2>/dev/null)
+end
+t "readkey: Space is space and backtick launch (in text mode they are characters, above)" "space launch space launch" "$rksl"
 
 # n: the landing app's new-shell key. The reader is shared, so the theme picker must
 # have no case for it (it stays a harmless no-op there, as `other` was). Bodies captured first.
@@ -827,6 +850,10 @@ set -l rkland (functions __tcz_landing | string collect)
 set -l rkg1 (string match -qr '\bcase .*\bn\b' -- "$rkland"; and echo 1; or echo 0)
 set -l rkg3 (string match -qr '\bcase n\b' -- "$rkthp"; and echo 1; or echo 0)
 t "readkey n: the landing loop has a case for n; the theme picker has none" "1 0" "$rkg1 $rkg3"
+# space and launch were other until the landing app took them. The theme picker, the reader's one other user, has no
+# case for either, and its key loop no catch-all arm: they still do nothing there.
+set -l rkarms (string split \n -- "$rkthp" | string match -r '^(?: {12}case (?:up down pgup pgdn|\'\*\'.*)|\s*case .*\b(?:space|launch)\b.*)$')
+t "readkey (guard): the theme picker ignores space and launch as it ignored other" "case up down pgup pgdn" (string trim -- $rkarms | string join ', ')
 
 # --- landing: the header line under the badge and legend ---
 set -l g $__tcz_landing_frame_glyphs

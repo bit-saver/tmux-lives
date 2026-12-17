@@ -20,6 +20,8 @@ set -g __tcz_landing_groups projects workspace work other
 set -g __tcz_landing_fold_categories older inactive
 # The row categories with no session behind them: an idle project's group, or a row that folds projects away.
 set -g __tcz_landing_idle_categories $__tcz_landing_groups $__tcz_landing_fold_categories
+# The keys that open the chooser's search.
+set -g __tcz_landing_find_keys tab space
 # The chooser's search text stops at this many characters; the rest of a paste is drained.
 set -g __tcz_landing_find_max 40
 # The landing frame's glyphs: the header line, its junction over the divider, the divider and the top line, drawn in
@@ -1892,6 +1894,39 @@ function __tcz_landing_start --argument-names folder how client --description 's
     return 1
 end
 
+function __tcz_launch_name --argument-names cmd --description 'pure: the session a launch command makes: its first word, the folder dropped, with . and : as _ (tmux itself writes them so in a session name)'
+    string match -rg '^\s*(?:\S*/)?([^\s/]+)' -- "$cmd" | string replace -ra '[.:]' _
+end
+
+function __tcz_landing_launch --argument-names cmd client take --description '__tcz_landing_launch <command> <client> [--take]: switch <client> to the session of the app named with setup launch (__tcz_launch_name), running <command> first when there is none. False when no such session came of it.'
+    set -l name (__tcz_launch_name "$cmd")
+    test -n "$name"; or return 1
+    if not tmux has-session -t "=$name" 2>/dev/null
+        # It runs outside tmux, so that it cannot move a client itself. That puts its tmux on the default server: from an
+        # app on another one it is not run.
+        set -l sock (env -u TMUX -u TMUX_PANE tmux display-message -p '#{socket_path}' 2>/dev/null)
+        test "$sock" = (string split -f1 , -- "$TMUX"); or return 1
+        __tcz_landing_say "starting $name …"
+        # Seconds it may take (seam tmux_lives_launch_wait). With no session by then it is ended with all it started, as a
+        # process group: macOS has no timeout.
+        set -l wait 10
+        string match -qr '^[1-9][0-9]*$' -- "$tmux_lives_launch_wait"; and set wait $tmux_lives_launch_wait
+        status job-control full          # the group; the user's own fish, as the command may be a function
+        env -u TMUX -u TMUX_PANE -u __tcz_quiet fish -c "$cmd" </dev/null >/dev/null 2>&1 &
+        set -l pid $last_pid
+        status job-control interactive
+        for i in (seq (math "$wait * 20"))
+            jobs -q $pid; or break
+            sleep 0.05
+        end
+        if not tmux has-session -t "=$name" 2>/dev/null
+            jobs -q $pid; and kill -s KILL -- -$pid 2>/dev/null
+            return 1
+        end
+    end
+    __tcz_switch $name "$client" $take
+end
+
 function __tcz_landing_paint --description '__tcz_landing_paint <sel> <rows> <cols> <hold> <mode> <current> -- <model lines...>: diff-paint the header (SWITCHING when <mode> is switch, else LANDING) and frame. A notice (__tcz_lp_note) replaces badge and legend, a search (__tcz_lp_find, __tcz_lp_hits) the legend. <hold> = 1: a held move, the preview kept. <current>: the session marked [current]. Returns 1 when nothing shown changed.'
     set -l sel $argv[1]; set -l rows $argv[2]; set -l cols $argv[3]; set -l hold $argv[4]
     set -l mode $argv[5]; set -l current $argv[6]
@@ -1907,7 +1942,9 @@ function __tcz_landing_paint --description '__tcz_landing_paint <sel> <rows> <co
     # __tcz_lp_find is set, if empty, while a search is open.
     set -l find
     set -q __tcz_lp_find; and set find "search $__tcz_lp_find"
-    set -l key (string join \n -- $sel $rows $cols $hold "$mode" "$current" "$__tcz_lp_note" "$find" $model $cap | string collect)
+    # From the refresh's own read of the options. Only its name is used: a command past its first word can hold tmux's escapes here.
+    set -l launch (__tcz_tmux_global launch)
+    set -l key (string join \n -- $sel $rows $cols $hold "$mode" "$current" "$__tcz_lp_note" "$find" "$launch" $model $cap | string collect)
     if test "$__tcz_pe_force" != 1; and set -q __tcz_lp_key; and test "$key" = "$__tcz_lp_key"
         return 1
     end
@@ -1917,7 +1954,9 @@ function __tcz_landing_paint --description '__tcz_landing_paint <sel> <rows> <co
     # x hides on a gray row and kills on a live one.
     set -l xdo kill
     contains -- "$f[2]" $__tcz_landing_idle_categories; and set xdo hide
-    set -l keys '↑↓' move '⏎' open s search n new r resume x $xdo d detach
+    set -l app (__tcz_launch_name "$launch")
+    test -n "$app"; and set app '`' (__tcz_popup_truncate $app 7)          # a cell is 10 wide, its gap included
+    set -l keys '↑↓' move '⏎' open '⇥␣' search $app n new r resume x $xdo d detach
     if test "$mode" = switch
         set mc 37; set badge SWITCHING
         set -a keys esc close
@@ -1990,9 +2029,13 @@ function __tcz_now_ms --description 'milliseconds on a clock for short intervals
     end
 end
 
-function __tcz_landing_confirm --argument-names what --description 'ask "<what> ?  (y/n)" on the legend'"'"'s row and read one key: true on y or Y. Sets __tcz_pe_force: the prompt overwrote the legend, so the next paint is a full one.'
-    printf '\e[2;1H\e[K\e[1;38;5;208m  %s ?  (y/n)\e[0m' "$what"
+function __tcz_landing_say --argument-names text --description 'write <text> on the legend'"'"'s row at once. Sets __tcz_pe_force: the legend is overwritten, so the next paint is a full one.'
+    printf '\e[2;1H\e[K\e[1;38;5;208m  %s\e[0m' "$text"
     set -g __tcz_pe_force 1
+end
+
+function __tcz_landing_confirm --argument-names what --description 'ask "<what> ?  (y/n)" on the legend'"'"'s row and read one key: true on y or Y.'
+    __tcz_landing_say "$what ?  (y/n)"
     stty min 1 time 0 2>/dev/null
     set -l ans ''
     dd bs=1 count=1 2>/dev/null | od -An -tx1 | string trim | read ans
@@ -2047,6 +2090,7 @@ function __tcz_landing --argument-names mode client --description 'the landing a
     test $mode = switch; and set settle 0     # the switcher opens on a keypress: nothing was typed ahead
     set -l back; set -l backsel 0; set -l backdepth  # $model, $sel and $depth when a search opened: Esc puts them back
     set -l xlast                      # the last x, on __tcz_now_ms: a repeat within a second is not taken
+    set -l launch                     # the user's own app (setup launch), read when its key is pressed
     # Idle cadence: once idle_after seconds pass with no key, refresh every idle_refresh seconds (test
     # seams; 60 and 15). `idle` counts read timeouts in deciseconds, so it never runs ahead of the clock.
     set -l idle 0; set -l idle_after 600; set -l slow 150
@@ -2160,6 +2204,8 @@ function __tcz_landing --argument-names mode client --description 'the landing a
             while string match -q -- '+*' "$tok"; or test "$tok" = back
                 if test "$tok" = back
                     set __tcz_lp_find (string sub -e -1 -- "$__tcz_lp_find")
+                else if test "$tok" = '+ '; and test -z "$__tcz_lp_find"
+                    # A search does not start with a space, nor with the rest of a held Space that opened it.
                 else if test (string length -- "$__tcz_lp_find") -lt $__tcz_landing_find_max
                     set __tcz_lp_find "$__tcz_lp_find"(string sub -s 2 -- "$tok")
                 else
@@ -2200,10 +2246,10 @@ function __tcz_landing --argument-names mode client --description 'the landing a
                 set k2 (__tcz_popup_readkey $rkmode)
             end
             test "$k2" = timeout; or set pending $k2
-        else if not contains -- $tok timeout quiet s
+        else if not contains -- $tok timeout quiet $__tcz_landing_find_keys
             # A key acts only alone. More input already pending means typed-ahead or pasted text (ShellFish
-            # types `cd "<dir>"` + Enter into every new tab): drain it all, act on none. Not s: it only opens
-            # the search, and what is queued behind it is the search's text.
+            # types `cd "<dir>"` + Enter into every new tab): drain it all, act on none. Not the search keys:
+            # they only open the search, and what is queued behind them is its text.
             stty min 0 time 0 2>/dev/null
             set -l k2 (__tcz_popup_readkey timeout)
             if test "$tok $k2" = 'enter enter'
@@ -2226,11 +2272,16 @@ function __tcz_landing --argument-names mode client --description 'the landing a
                 set tok drained
             else
                 test "$settle $tok" = '2 enter'; and set tok drained; and set settle 0
+                if test $tok = launch
+                    # Read live, for a change made since the last refresh. With no app set the key means nothing here.
+                    set launch (tmux show-options -gqv @tmux_lives_launch 2>/dev/null)
+                    test -n "$launch"; or set tok other
+                end
                 # Only a key that acts ends the window: a lone c can be the start of a cd.
-                contains -- $tok enter r n d kill; and set settle 0
+                contains -- $tok enter r n d kill launch; and set settle 0
             end
         end
-        contains -- $tok up down pgup pgdn s; and set hold 1
+        contains -- $tok up down pgup pgdn $__tcz_landing_find_keys; and set hold 1
         set -l n (count $model)
         set -l row (string split \t -- $model[(math $sel + 1)])
         if test "$tok" = kill
@@ -2267,14 +2318,14 @@ function __tcz_landing --argument-names mode client --description 'the landing a
                 set sel (math "max(0, $sel - max(1, $rows - 4))")
             case pgdn
                 test $n -gt 0; and set sel (math "min($n - 1, $sel + max(1, $rows - 4))")
-            case s
+            case $__tcz_landing_find_keys
                 # The search: every project is listed while it is open.
                 set settle 0
                 set back $model; set backsel $sel; set backdepth $depth
                 set depth --all
                 set -g __tcz_lp_find ''; set -g __tcz_lp_hits
                 set stale 1
-            case enter r n
+            case enter r n launch
                 if test $tok = enter; and contains -- "$row[2]" $__tcz_landing_fold_categories
                     # A row that folds projects away: open it, one level per row.
                     set depth --open
@@ -2290,6 +2341,12 @@ function __tcz_landing --argument-names mode client --description 'the landing a
                 test -n "$to"; or continue
                 if test $tok = n
                     __tcz_landing_new_shell $to
+                else if test $tok = launch
+                    if not __tcz_landing_launch "$launch" $to $take
+                        set -g __tcz_lp_note "could not start "(__tcz_launch_name "$launch")
+                        __tcz_tty_drain          # typed while the command ran: meant for the app
+                        continue
+                    end
                 else if contains -- "$row[2]" $__tcz_landing_groups
                     set -l how continue
                     test $tok = r; and set how resume
@@ -2304,6 +2361,7 @@ function __tcz_landing --argument-names mode client --description 'the landing a
                 # here, and killing an attached landing session would detach it.
                 set -l others (tmux list-clients -t "=$self" -F '#{client_name}' 2>/dev/null)
                 test (count $others) -eq 0; and tmux kill-session -t "=$self" 2>/dev/null
+                test $tok = launch; and __tcz_tty_drain          # as above, on a page another tab keeps open
             case kill
                 test -n "$row[1]"; or continue
                 if contains -- "$row[2]" $__tcz_landing_idle_categories
@@ -2697,7 +2755,7 @@ function __tcz_legend_row --argument-names pitch --description 'pure: one aligne
     printf '%s' "$out"
 end
 
-function __tcz_popup_readkey --argument-names mode --description 'read one keystroke -> up|down|pgup|pgdn|left|right|v|w|V|s|S|e|E|d|D|o|O|p|P|m|M|a|r|b|t|z|c|n|tab|enter|cancel|kill|timeout|other; with mode=timeout an empty read returns timeout instead of cancel; with mode=text so does it, and a printable character is +<itself>, Backspace back'
+function __tcz_popup_readkey --argument-names mode --description 'read one keystroke -> up|down|pgup|pgdn|left|right|v|w|V|s|S|e|E|d|D|o|O|p|P|m|M|a|r|b|t|z|c|n|tab|space|launch|enter|cancel|kill|timeout|other; with mode=timeout an empty read returns timeout instead of cancel; with mode=text so does it, and a printable character is +<itself>, Backspace back'
     # Read RAW bytes with an inline `dd | … | read` pipeline. Why not simpler:
     #  - fish `read` on the tty runs fish's line editor and SWALLOWS arrow escape
     #    sequences (treats them as cursor-move), so they never reach us.
@@ -2729,7 +2787,7 @@ function __tcz_popup_readkey --argument-names mode --description 'read one keyst
         case 6c; echo right; return                 # l
         case 76; echo v; return                      # v (cap-picker: cycle vividness)
         case 77; echo w; return                      # w (cap-picker: toggle wheel)
-        case 73; echo s; return                      # s (landing: search; theme-picker: chroma shape)
+        case 73; echo s; return                      # s (theme-picker: chroma shape)
         case 65; echo e; return                      # e (theme-picker: hue ease)
         case 62; echo b; return                      # b (theme-picker: set seed)
         case 74; echo t; return                      # t (theme-picker: typed hex, from edit mode)
@@ -2740,7 +2798,9 @@ function __tcz_popup_readkey --argument-names mode --description 'read one keyst
         case 7a; echo z; return                      # z (theme-picker: shake)
         case 63; echo c; return                      # c (theme-picker: retired — unused, harmless no-op)
         case 6e; echo n; return                      # n (landing: a new shell; no case in the other pickers)
-        case 09; echo tab; return                    # TAB (theme-picker: switch lists)
+        case 09; echo tab; return                    # TAB (landing: search; theme-picker: switch lists)
+        case 20; echo space; return                  # Space (landing: search)
+        case 60; echo launch; return                 # backtick (landing: the app named with setup launch)
         case 71; echo cancel; return                # q
         case 78; echo kill; return                  # x
         case 0d 0a; echo enter; return              # CR / LF
