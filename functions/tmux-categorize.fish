@@ -14,6 +14,9 @@ set -g __tcz_self (path resolve (status filename))
 # the diff painter never repaints an unchanged row, so error text would stay on
 # screen. A redirect inside fish cannot do this -- fish's own errors bypass it.
 set -g __tcz_landing_cmd sh -c 'exec fish --no-config "$0" landing 2>/dev/null' $__tcz_self
+# A refresh beside the landing app (__tcz_landing_refresh): sh writes what the landing-rows verb prints to <file>.<its pid>.
+# The file is its own to remove: when told to end, or within 0.2 s of the app, its parent, being gone, however that ended.
+set -g __tcz_landing_refresh_cmd sh -c 'f=$1.$$; test -d "${1%/*}" || mkdir -p "${1%/*}"; shift; trap "rm -f \"\$f\" \"\$f.part\"" EXIT; trap exit HUP INT TERM; fish --no-config "$0" landing-rows "$@" >"$f.part" && mv "$f.part" "$f"; while test -e "$f" && kill -0 $PPID; do sleep 0.2; done' $__tcz_self
 # The chooser's project groups, in display order: a project row's category is its group.
 set -g __tcz_landing_groups projects workspace work other
 # The rows that fold idle projects away, Enter opening each one level: the older row, the inactive row.
@@ -1801,6 +1804,44 @@ function __tcz_landing_model --argument-names self --description '__tcz_landing_
     test $nold -gt 0; and printf 'older\tolder\t0\t%s\t▸ older (%s)\n' $nold $nold
 end
 
+function __tcz_landing_rows --argument-names self --description '__tcz_landing_rows <self> [--open|--all] [-- <discovery rows>]: all that a refresh of the landing app needs, one item a line: the launch command (empty: none), the chooser rows (__tcz_landing_model), a --, the discovery rows -- those given, else read now.'
+    set -l depth
+    contains -- "$argv[2]" --open --all; and set depth $argv[2]
+    set -l at (contains -i -- -- $argv)
+    set -l disc
+    if test -n "$at"
+        set disc $argv[(math $at + 1)..]
+    else
+        set disc (__tcz_claude_projects)
+    end
+    set -l model (__tcz_landing_model "$self" $depth -- $disc)
+    printf '%s\n' "$(__tcz_tmux_global launch)" $model -- $disc
+end
+
+function __tcz_landing_refresh --description '__tcz_landing_refresh <self> [--open|--all] [-- <discovery rows>]: run __tcz_landing_rows in a process of its own, in place of one still under way. Its lines are in the file __tcz_lr_file once that exists; with no such file and __tcz_lr_pid gone it failed. End it with __tcz_landing_refresh_end.'
+    __tcz_landing_refresh_end
+    # The rows it has come along in the environment: as arguments ps would show them.
+    set -l at (contains -i -- -- $argv)
+    if test -n "$at"
+        set -fx __tcz_lr_known (string join \n -- $argv[(math $at + 1)..] | string collect)
+        set argv $argv[1..(math $at - 1)]
+    end
+    set -l base (path dirname -- (__tcz_claude_project_cache))/landing-rows
+    # Its own process group: a tab's hangup does not reach it before it has cleaned up, and one signal ends all of it.
+    # (fish gives none to a pipe that a builtin heads.)
+    status job-control full
+    $__tcz_landing_refresh_cmd $base $argv </dev/null >/dev/null 2>&1 &
+    set -g __tcz_lr_pid $last_pid
+    status job-control interactive
+    set -g __tcz_lr_file $base.$__tcz_lr_pid
+end
+
+function __tcz_landing_refresh_end --description 'end the refresh under way, if any, taken or not; it removes its file'
+    set -q __tcz_lr_pid; or return 0
+    kill -s TERM -- -$__tcz_lr_pid 2>/dev/null
+    set -e __tcz_lr_pid __tcz_lr_file
+end
+
 function __tcz_landing_find --argument-names text --description 'pure: __tcz_landing_find <text> -- <model lines>: the rows whose name has <text> in it, case ignored: the closest one'"'"'s number, then every match'"'"'s in list order; nothing when none has. Closest: the name, or a session'"'"'s project, is <text>, else the name starts with it, else a word of it does, else it is anywhere; the first row among equals.'
     test -n "$text"; or return 1
     set -l re (string escape --style=regex -- "$text")
@@ -1963,9 +2004,9 @@ function __tcz_landing_paint --description '__tcz_landing_paint <sel> <rows> <co
         set mc 37; set badge SWITCHING
         set -a keys esc close
     end
-    set -g __tcz_pf_keep $hold
+    set -g __tcz_pf_keep $hold; set -g __tcz_pf_cap $cap
     set -l frame (__tcz_popup_frame $sel $lay[1] $lay[2] (math $rows - 3) "$current" $mc -- $model)
-    set -g __tcz_pf_keep 0
+    set -g __tcz_pf_keep 0; set -g __tcz_pf_cap
     # Three header rows over the frame: the top line, the badge and legend, the header line.
     set -l top (printf '\e[38;5;%sm%s\e[0m' $mc (string repeat -n (math $cols - 1) $__tcz_landing_frame_glyphs[4]))
     set badge (printf '\e[1;7;38;5;%sm %s \e[0m' $mc $badge)
@@ -2102,14 +2143,27 @@ function __tcz_landing --argument-names mode client --description 'the landing a
         # Live sessions re-snapshot every 3 s (15 s once idle) and after an action; the
         # idle-project list only every 10th pass and after an action (running
         # claude panes are still checked every pass). A move only repaints.
+        # - after an action: here, as the user waits for it; it overtakes a timed refresh under way
+        # - a timed refresh: beside the app, taken when it is ready and no move is under way
+        set -l got
         if test $stale -eq 1
+            __tcz_landing_refresh_end
             __tcz_ps_flush
             __tcz_tmux_flush
-            test $pass -eq 0; and set disc (__tcz_claude_projects)
+            set -l known -- $disc; test $pass -eq 0; and set known
+            set got (__tcz_landing_rows "$self" $depth $known)
+        else if test $hold -eq 0; and set -q __tcz_lr_pid; and test -e $__tcz_lr_file
+            set got (string split \n < $__tcz_lr_file)
+            __tcz_landing_refresh_end
+        end
+        if set -l cut (contains -i -- -- $got)
             set pass (math "($pass + 1) % 10")
+            # The legend reads the launch command from the per-pass memo.
+            set -g __tcz_tmux_g_launch $got[1]
+            set disc $got[(math $cut + 1)..]
             # The pointer follows its row (target and category) when rows shift.
             set -l keep (string replace -r '^([^\t]*\t[^\t]*)\t.*$' '$1' -- $model[(math $sel + 1)])
-            set model (__tcz_landing_model "$self" $depth -- $disc)
+            set model $got[1..$cut]; set -e model[1 -1]
             set -l at (contains -i -- "$keep" (string replace -r '^([^\t]*\t[^\t]*)\t.*$' '$1' -- $model))
             # A live session to find by name: the switcher's current one when it opens, or the one under the
             # pointer when its category changed (claude started or exited there). A gray row can share its name.
@@ -2183,17 +2237,28 @@ function __tcz_landing --argument-names mode client --description 'the landing a
             else if test $idle -ge $idle_after
                 set wait $slow
             end
+            # A refresh under way is looked for every 0.2 s.
+            set -q __tcz_lr_pid; and set wait 2
             set tok (__tcz_popup_readkey $rkmode $wait)
             if test "$tok" = timeout; and test $hold -eq 1
                 # Input went quiet after a move: repaint with the preview, without a refresh.
                 set hold 0
                 set tok quiet
             else if test "$tok" = timeout
-                set settle 0
-                test $idle -lt $idle_after; and set idle (math $idle + $wait)
-            else
+                if not set -q __tcz_lr_pid
+                    set settle 0
+                    test $idle -lt $idle_after; and set idle (math $idle + $wait)
+                    set -l known -- $disc; test $pass -eq 0; and set known
+                    __tcz_landing_refresh "$self" $depth $known
+                end
+                # Nothing is painted until it is there or a key is.
+                while test "$tok" = timeout; and not test -e $__tcz_lr_file; and jobs -q $__tcz_lr_pid
+                    set tok (__tcz_popup_readkey $rkmode 2)
+                end
+            end
+            if not contains -- $tok timeout quiet
                 # Any key wakes an idle tab: refresh now (project list too), then back to 3 s.
-                test $idle -ge $idle_after; and set stale 1; and set pass 0
+                test $idle -ge $idle_after; and set pass 0; and __tcz_landing_refresh "$self" $depth
                 set idle 0
             end
         end
@@ -2292,7 +2357,8 @@ function __tcz_landing --argument-names mode client --description 'the landing a
         contains -- $tok timeout quiet drained; or set -g __tcz_lp_note ''
         switch $tok
             case timeout
-                set stale 1
+                # The refresh is over. Without its file it failed: build the rows here.
+                test -e $__tcz_lr_file; or set stale 1
             case up down
                 # Moves wrap around the ends; page keys stop at them. With a search typed they go from match to match.
                 if test -n "$__tcz_lp_find"
@@ -2368,6 +2434,7 @@ function __tcz_landing --argument-names mode client --description 'the landing a
                         set what (path basename -- $row[1])
                     else
                         set -l now (date +%s); set -l after (__tcz_landing_older_after)
+                        __tcz_ps_flush
                         for r in (__tcz_landing_model "$self" --all -- $disc)
                             set -l f (string split -m 4 \t -- $r)
                             contains -- "$f[2]" $__tcz_landing_groups; or continue
@@ -2432,6 +2499,7 @@ function __tcz_landing --argument-names mode client --description 'the landing a
                 test $mode = switch; and break
         end
     end
+    __tcz_landing_refresh_end
     stty $saved 2>/dev/null
     printf '\e[?25h'
 end
@@ -2677,12 +2745,14 @@ function __tcz_popup_clip --argument-names w h --description '__tcz_popup_clip <
     test $n -gt 0; and printf '%s\e[0m\n' (__tcz_popup_shorten $w $lines)
 end
 
-function __tcz_popup_preview --argument-names session w h --description 'colored capture-pane (-e) of session active pane, clipped to w×h'
+function __tcz_popup_preview --argument-names session w h --description '__tcz_popup_preview <session> <w> <h> [<its capture'"'"'s lines>]: colored capture-pane (-e) of session active pane, clipped to w×h'
     test -n "$session"; or return 0
     # capture-pane needs the same exact-session form as list-panes: a bare or
     # "=name" (no colon) target can resolve against another session's WINDOW
     # of the same name, so "=name:" pins it to the session part, exactly.
-    __tcz_popup_clip $w $h (tmux capture-pane -e -p -t (__tcz_session_target "$session") 2>/dev/null)
+    set -l cap $argv[4..]
+    set -q cap[1]; or set cap (tmux capture-pane -e -p -t (__tcz_session_target "$session") 2>/dev/null)
+    __tcz_popup_clip $w $h $cap
 end
 
 function __tcz_legend_row --argument-names pitch --description 'pure: one aligned key-legend row — argv[2..] = <key> <label> pairs; each cell = key (key color) + space + label (muted) padded to <pitch> visible cols; leading space. The shared key-legend convention for every tmux-lives popup.'
@@ -2902,7 +2972,8 @@ function __tcz_popup_frame --description '__tcz_popup_frame <sel> <listw> <prevw
             if contains -- "$f[2]" $__tcz_landing_idle_categories
                 set right (__tcz_landing_info "$selrow" $prevw $rows)
             else
-                set right (__tcz_popup_preview "$f[1]" $prevw $rows)
+                # __tcz_pf_cap: the paint took this pane's capture already, to see whether it changed.
+                set right (__tcz_popup_preview "$f[1]" $prevw $rows $__tcz_pf_cap)
             end
             set -g __tcz_pf_right $right
             set -g __tcz_pf_rdims "$prevw $rows"
@@ -5754,6 +5825,10 @@ function __tcz_main
             # The landing pane's command already sends stderr nowhere; the switcher's popup does not.
             test "$argv[2]" = switch; and __tcz_quiet_exec $argv
             __tcz_landing $argv[2..]
+        case landing-rows
+            # The discovery rows the app has already (see __tcz_landing_refresh).
+            set -q __tcz_lr_known; and set -a argv -- (string split -n \n -- "$__tcz_lr_known")
+            __tcz_landing_rows $argv[2..]
         case pane-died
             # argv[3], the hook's session name, is not trusted (see __tcz_pane_died).
             __tcz_pane_died $argv[2]
@@ -5770,7 +5845,7 @@ function __tcz_main
         case status-right-install
             __tcz_status_right_install "$argv[2]"
         case '*'
-            echo "usage: tmux-categorize.fish categorize|tick|overview|menu|open-switcher|theme-picker|modal|modal-menu|scratch|scratch-resize|scratch-orient|scratch-kill|resize-enter|status-pos-toggle|status-vis-toggle|recolor|retitle|claim|ghosts|switch|commandeer|on-attach|slug|new-general|landing-new|landing|pane-died|landing-evict|session-close|claims-save|host-kind|status-format|status-right-install" >&2
+            echo "usage: tmux-categorize.fish categorize|tick|overview|menu|open-switcher|theme-picker|modal|modal-menu|scratch|scratch-resize|scratch-orient|scratch-kill|resize-enter|status-pos-toggle|status-vis-toggle|recolor|retitle|claim|ghosts|switch|commandeer|on-attach|slug|new-general|landing-new|landing|landing-rows|pane-died|landing-evict|session-close|claims-save|host-kind|status-format|status-right-install" >&2
             return 1
     end
 end

@@ -10615,6 +10615,16 @@ function __tcg_wiring --argument-names cat --description 'install the landing-on
     command tmux -L $sock set -g remain-on-exit on
     command tmux -L $sock set-hook -g pane-died "run-shell \"fish --no-config $cat pane-died '#{pane_id}' '#{session_name}'\""
 end
+function __tcg_copy --argument-names file code --description 'a copy of the categorizer at <file> that runs <fish code> before its entrypoint, in the landing app and in its refresh process alike'
+    set -l lines (cat $plugindir/functions/tmux-categorize.fish)
+    set -l at (contains -i -- (string match -- '# Script entrypoint.*' $lines) $lines)
+    printf '%s\n' $lines[1..(math $at - 1)] "$code" $lines[$at..] > $file
+end
+function __tcg_landing_from --argument-names name file --description 'run the landing app of the categorizer copy <file> in session <name>, with a client on it'
+    command tmux -L $sock new-session -d -s $name -c $HOME fish --no-config $file landing
+    sleep 60 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =$name" /dev/null >/dev/null 2>&1 &
+    __tcg_client_on $name >/dev/null
+end
 function __tcg_ready --argument-names target glob --description 'poll for the chooser (<glob>), then wait out the app'"'"'s settle window, where a key other than a move waits 0.3 s before it acts'
     __tcg_screen_has $target $glob 80; or return 1
     sleep 1.5
@@ -11518,16 +11528,15 @@ rm -rf $pj $tmux_lives_project_cache $fmf $fmrec
 cleanup
 
 # --- landing fix round 1: idle refreshes reuse the project list; an action re-reads it ---
-# The app runs with discovery and the model wrapped in recorders.
+# The app, and the process a timed refresh runs in, have discovery and the model wrapped in recorders.
 fresh_server
 set -l pcrec /tmp/tcz-pcrec-$fish_pid
 set -l pcmod /tmp/tcz-pcmod-$fish_pid
 rm -f $pcrec $pcmod
-set -l pccmd "set -g tmux_categorize_test 1; source $lcat; functions -c __tcz_claude_projects __pc_bak; function __tcz_claude_projects; echo read >> $pcrec; __pc_bak; end; functions -c __tcz_landing_model __pm_bak; function __tcz_landing_model; echo model >> $pcmod; __pm_bak \$argv; end; __tcz_landing"
-command tmux -L $sock new-session -d -s _landing-8 -c $HOME fish --no-config -c "$pccmd"
-sleep 30 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =_landing-8" /dev/null >/dev/null 2>&1 &
+set -l pccat /tmp/tcz-pccat-$fish_pid.fish
+__tcg_copy $pccat "functions -c __tcz_claude_projects __pc_bak; function __tcz_claude_projects; echo read >> $pcrec; __pc_bak; end; functions -c __tcz_landing_model __pm_bak; function __tcz_landing_model; echo model >> $pcmod; __pm_bak \$argv; end"
+__tcg_landing_from _landing-8 $pccat
 set -l pcpids (jobs -p)
-__tcg_client_on _landing-8 >/dev/null
 __tcg_screen_has "=_landing-8:" '*d detach*' 80 >/dev/null
 sleep 6.8                             # two idle refreshes (3 s each)
 set -l pcreads1 (count (cat $pcrec 2>/dev/null))
@@ -11540,7 +11549,7 @@ set -l pcreads2 (count (cat $pcrec 2>/dev/null))
 set -l pcidle (test $pcmodels -ge 3; and echo 1; or echo 0)
 t "app: idle refreshes reuse the project list; an action re-reads it" "1 1 2" "$pcidle $pcreads1 $pcreads2"
 for p in $pcpids; kill $p 2>/dev/null; end
-rm -f $pcrec $pcmod
+rm -f $pcrec $pcmod $pccat
 cleanup
 
 # --- landing fix round 1: r on a live row does nothing; r on a project resumes ---
@@ -11969,8 +11978,8 @@ t "app: ... nor does it ask for the page's size then (2 stragglers allowed)" "1 
 set -l hselok (string match -qr '^h[0-9]+$' -- "$hsel"; and echo 1; or echo 0)
 t "app (non-regression): after release the preview shows the row the pointer is on" "1 1" "$hselok $hshown"
 for p in $hpids; kill $p 2>/dev/null; end
-rm -f $hrec $hsz
 cleanup
+rm -f $hrec $hsz
 
 # --- typeahead: typed-ahead or pasted text never acts in the chooser ---
 # ShellFish types `cd "<dir>"` + Enter into every new tab; the app read it as keys and `d` detached the tab.
@@ -12557,7 +12566,7 @@ set -l fion (__tcg_swat $fic b)
 t "search: in the switcher Space, b and Enter sent together move the client to b and close it" "b 1" "$fion $(__tcg_swgone)"
 for p in $fipids; kill $p 2>/dev/null; end
 cleanup
-functions -e __tcg_finds __tcg_findroom __tcg_conv __tcg_conv_lines
+functions -e __tcg_finds __tcg_findroom
 set -e __tcg_fdir
 
 # --- launch: the user's own app, one key away (setup launch) ---
@@ -12855,11 +12864,10 @@ set -l ilrec /tmp/tcz-ilrec-$fish_pid
 rm -f $ilrec
 set -l ilpc /tmp/tcz-ilpc-$fish_pid
 rm -f $ilpc
-set -l ilcmd "set -g tmux_categorize_test 1; source $lcat; set -g tmux_lives_landing_idle_after 2; set -g tmux_lives_landing_idle_refresh 6; functions -c __tcz_landing_model __il_bak; function __tcz_landing_model; date +%s%3N >> $ilrec; __il_bak \$argv; end; functions -c __tcz_claude_projects __ilp_bak; function __tcz_claude_projects; date +%s%3N >> $ilpc; __ilp_bak; end; __tcz_landing"
-command tmux -L $sock new-session -d -s _landing-6 -c $HOME fish --no-config -c "$ilcmd"
-sleep 40 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =_landing-6" /dev/null >/dev/null 2>&1 &
+set -l ilcat /tmp/tcz-ilcat-$fish_pid.fish
+__tcg_copy $ilcat "set -g tmux_lives_landing_idle_after 2; set -g tmux_lives_landing_idle_refresh 6; functions -c __tcz_landing_model __il_bak; function __tcz_landing_model; date +%s%3N >> $ilrec; __il_bak \$argv; end; functions -c __tcz_claude_projects __ilp_bak; function __tcz_claude_projects; date +%s%3N >> $ilpc; __ilp_bak; end"
+__tcg_landing_from _landing-6 $ilcat
 set -l ilpids (jobs -p)
-__tcg_client_on _landing-6 >/dev/null
 __tcg_screen_has "=_landing-6:" '*d detach*' 80 >/dev/null
 for i in (seq 200)
     test (count (cat $ilrec 2>/dev/null)) -ge 4; and break
@@ -12891,7 +12899,168 @@ for ts in (cat $ilpc 2>/dev/null)
 end
 t "idle: the key that wakes an idle tab re-reads the project list too" 1 "$ilpcwoke"
 for p in $ilpids; kill $p 2>/dev/null; end
-rm -f $ilrec $ilpc
+rm -f $ilrec $ilpc $ilcat
+cleanup
+
+# --- feel: a timed refresh runs beside the app and never makes a key wait ---
+# The copy's refresh is slow on demand: with the flag file there, the model is built, then held back 1.5 s.
+set -l fl /tmp/tcz-feel-$fish_pid
+rm -rf $fl $tmux_lives_claude_projects_dir; mkdir -p $fl/quokka $fl/cache $tmux_lives_claude_projects_dir/-fl
+__tcg_conv $tmux_lives_claude_projects_dir/-fl/s.jsonl $fl/quokka now -
+set -l flcache $tmux_lives_project_cache
+set -gx tmux_lives_project_cache $fl/cache/projects.tsv
+__tcg_copy $fl/slow.fish "functions -c __tcz_landing_model __fl_bak
+function __tcz_landing_model; __fl_bak \$argv; test -e $fl/slow; or return 0; date +%s%3N >> $fl/started; sleep 1.5; end
+function tmux; contains -- capture-pane \$argv; and date +%s%3N >> $fl/caps; command tmux \$argv; end"
+function __tcg_fl_room --argument-names cat --description 'a fresh server with s1..s3 and the landing app of <cat> on _landing-1, past its settle window'
+    fresh_server
+    for n in s1 s2 s3; command tmux -L $sock new-session -d -s $n -c /tmp; end
+    command tmux -L $sock kill-session -t =0
+    __tcg_landing_from _landing-1 $cat
+    __tcg_ready =_landing-1: "*$__tcz_landing_frame_glyphs[5] s1*"
+end
+function __tcg_fl_slow --argument-names dir --description 'hold refreshes back from now on, and poll (≤ 5 s) until one has begun; print 1 when it has'
+    rm -f $dir/started; touch $dir/slow
+    for i in (seq 50); test -s $dir/started; and echo 1; and return; sleep 0.1; end
+    echo 0
+end
+function __tcg_fl_left --argument-names dir tries --description '"<refresh processes> <their files>" of the app run from <dir>, polled (0.1 s steps) until both are 0'
+    for i in (seq $tries)
+        set -g __tcg_fl_n (ps -A -ww -o args= | string match -e -- "$dir/slow.fish" | string match -e landing-rows | count)
+        set -l files $dir/cache/landing-rows.*
+        set -g __tcg_fl_n "$__tcg_fl_n $(count $files)"
+        test "$__tcg_fl_n" = '0 0'; and break
+        sleep 0.1
+    end
+    echo $__tcg_fl_n
+end
+__tcg_fl_room $fl/slow.fish
+set -l flpids (jobs -p)
+# The refresh that ran in the settle wait is over: a running app keeps neither its process nor its file.
+t "feel: a refresh that has been taken leaves no process and no file beside the running app" "1 0 0" "$(test (count < $fl/caps) -ge 2; and echo 1; or echo 0) $(__tcg_fl_left $fl 15)"
+set -l flon (__tcg_fl_slow $fl)
+command tmux -L $sock send-keys -t =_landing-1: Down
+set -a flon (__tcg_screen_has =_landing-1: "*$__tcz_landing_frame_glyphs[5] s2*" 5; and echo 1; or echo 0)
+t "feel: a key pressed while a slow refresh runs moves the pointer within half a second" "1 1" "$flon"
+# Nothing is captured while it is waited for: the move's own quiet repaint is over by +0.5 s, the refresh runs on to +1.5 s.
+sleep 0.2
+set -l flfrom (date +%s%3N)
+sleep 0.5
+set -l flcaps (for ts in (cat $fl/caps); test $ts -ge $flfrom; and echo $ts; end | count)
+t "feel: ... and nothing is captured while the app waits for it" "0 1" "$flcaps $(test (math (date +%s%3N) - (tail -n 1 $fl/started)) -lt 1500; and echo 1; or echo 0)"
+# A session that ends elsewhere goes within one refresh, the slow one included, and the pointer keeps its row.
+command tmux -L $sock kill-session -t =s1
+rm -f $fl/slow
+set -l flgone 0
+for i in (seq 60)
+    if not __tcg_screen_has =_landing-1: '*│ s1 *' 1; set flgone 1; break; end
+    sleep 0.1
+end
+set -l flkeep (__tcg_screen_has =_landing-1: "*$__tcz_landing_frame_glyphs[5] s2*" 1; and echo 1; or echo 0)
+t "feel: a session that ends elsewhere leaves the list, the pointer still on its row" "1 1" "$flgone $flkeep"
+# An action overtakes a refresh that still lists what it took away: x on s3 while one runs, then the fold opened while one runs.
+set -l flover (__tcg_fl_slow $fl)
+rm -f $fl/slow
+command tmux -L $sock send-keys -t =_landing-1: Down
+__tcg_screen_has =_landing-1: "*$__tcz_landing_frame_glyphs[5] s3*" 10 >/dev/null
+command tmux -L $sock send-keys -t =_landing-1: x
+__tcg_screen_has =_landing-1: '*kill s3 ?*' 10 >/dev/null
+command tmux -L $sock send-keys -t =_landing-1: y
+set -l flback 0
+for i in (seq 30)
+    command tmux -L $sock capture-pane -p -t =_landing-1: | string match -q -- '* s3 *'; and test $i -gt 6; and set flback (math $flback + 1)
+    sleep 0.1
+end
+set -a flover $flback (command tmux -L $sock has-session -t =s3 2>/dev/null; and echo 1; or echo 0)
+t "feel: a session killed with x while a refresh runs does not come back on screen when that one ends" "1 0 0" "$flover"
+set flover (__tcg_fl_slow $fl)
+rm -f $fl/slow
+command tmux -L $sock send-keys -t =_landing-1: Up
+__tcg_screen_has =_landing-1: "*$__tcz_landing_frame_glyphs[5] ▸ inactive (1)*" 10 >/dev/null
+command tmux -L $sock send-keys -t =_landing-1: Enter
+set -a flover (__tcg_screen_has =_landing-1: '*quokka*' 10; and echo 1; or echo 0)
+set -l flfold 0
+for i in (seq 25)
+    __tcg_screen_has =_landing-1: '*quokka*' 1; or set flfold (math $flfold + 1)
+    sleep 0.1
+end
+t "feel: a fold opened while a refresh runs stays open when that one ends" "1 1 0" "$flover $flfold"
+# However the app ends, its refresh and the file go: a closed session (hangup), and a kill with the file there, not taken
+# because a move is held.
+set -l flend (__tcg_fl_slow $fl) (test (__tcg_fl_left $fl 1 | string split -f1 ' ') -ge 1; and echo 1; or echo 0)
+command tmux -L $sock kill-session -t =_landing-1
+t "feel: the landing session closed while a refresh runs: no process and no file are left" "1 1 0 0" "$flend $(__tcg_fl_left $fl 40)"
+for p in $flpids; kill $p 2>/dev/null; end
+rm -f $fl/slow
+__tcg_fl_room $fl/slow.fish
+set flpids (jobs -p)
+set -l flapp (command tmux -L $sock display-message -p -t =_landing-1: '#{pane_pid}')
+set flend (__tcg_fl_slow $fl)
+set -l flready 0
+for i in (seq 30)
+    command tmux -L $sock send-keys -t =_landing-1: Down
+    set -l files $fl/cache/landing-rows.*
+    string match -qr '\.[0-9]+$' -- $files; and set flready 1; and break
+    sleep 0.1
+end
+set -a flend $flready
+kill -s KILL $flapp
+t "feel: the app killed with its refresh ready and not taken: no process and no file are left" "1 1 0 0" "$flend $(__tcg_fl_left $fl 30)"
+for p in $flpids; kill $p 2>/dev/null; end
+# The switcher, closed at once.
+rm -f $fl/slow
+fresh_server
+command tmux -L $sock new-session -d -s sw -c /tmp fish --no-config $fl/slow.fish landing switch nobody
+__tcg_screen_has =sw: '*esc close*' 80 >/dev/null
+set flend (__tcg_fl_slow $fl) (test (__tcg_fl_left $fl 1 | string split -f1 ' ') -ge 1; and echo 1; or echo 0)
+command tmux -L $sock send-keys -t =sw: Escape
+for i in (seq 20); command tmux -L $sock has-session -t =sw 2>/dev/null; or break; sleep 0.1; end
+t "feel: the switcher closed while a refresh runs leaves no process and no file" "1 1 0 0" "$flend $(__tcg_fl_left $fl 3)"
+rm -f $fl/slow
+# Two pages, the second with the fold open: each takes its own refresh only. A move is held on the first, so that its result
+# lies there while the second goes on; then the first is killed.
+__tcg_fl_room $fl/slow.fish
+set flpids (jobs -p)
+__tcg_landing_from _landing-2 $fl/slow.fish
+set -a flpids (jobs -p)
+__tcg_ready =_landing-2: "*$__tcz_landing_frame_glyphs[5] s1*"
+command tmux -L $sock send-keys -t =_landing-2: Up
+__tcg_screen_has =_landing-2: "*$__tcz_landing_frame_glyphs[5] ▸ inactive (1)*" 10 >/dev/null
+command tmux -L $sock send-keys -t =_landing-2: Enter
+command tmux -L $sock new-session -d -s zz -c /tmp
+set -l fltwo
+for p in _landing-1 _landing-2; set -a fltwo (__tcg_screen_has =$p: '* zz *' 50; and echo 1; or echo 0); end
+set flapp (command tmux -L $sock display-message -p -t =_landing-1: '#{pane_pid}')
+touch $fl/slow
+for i in (seq 50); ps -A -ww -o args= | string match -qr -- "^fish .*$fl/slow.fish landing-rows _landing-1\$"; and break; sleep 0.1; end
+rm -f $fl/slow
+set -l flmiss 0; set -l fllies 0
+for i in (seq 60)
+    command tmux -L $sock send-keys -t =_landing-1: Down
+    __tcg_screen_has =_landing-2: '*quokka*' 1; or set flmiss (math $flmiss + 1)
+    set -l files $fl/cache/landing-rows.*
+    string match -qr '\.[0-9]+$' -- $files; and set fllies (math $fllies + 1)
+    sleep 0.1
+end
+kill -s KILL $flapp
+command tmux -L $sock kill-session -t =zz
+for i in (seq 60); __tcg_screen_has =_landing-2: '* zz *' 1; or break; sleep 0.1; end
+set -a fltwo $flmiss (test $fllies -ge 20; and echo 1; or echo 0) (__tcg_screen_has =_landing-2: '* zz *' 1; and echo 1; or echo 0) (__tcg_screen_has =_landing-2: '*quokka*' 1; and echo 1; or echo 0)
+t "feel: two landing pages refresh each on its own: the open fold of one stays open beside the other's result, and it goes on when the other is gone" "1 1 0 1 0 1" "$fltwo"
+for p in $flpids; kill $p 2>/dev/null; end
+# A refresh process that fails: the app builds the rows itself, and no error text reaches its screen.
+string replace -r '^( *)(case landing-rows)$' '$1$2; __tcg_nosuchcmd; echo FL stderr >&2; echo ran >> '$fl'/failed; return 1' < $lcat > $fl/fail.fish
+__tcg_fl_room $fl/fail.fish
+set flpids (jobs -p)
+command tmux -L $sock new-session -d -s zz -c /tmp
+set -l flfail (__tcg_screen_has =_landing-1: '* zz *' 50; and echo 1; or echo 0) (test -s $fl/failed; and echo 1; or echo 0)
+set -a flfail (command tmux -L $sock capture-pane -p -t =_landing-1: | string match -er 'nosuchcmd|FL stderr' | count)
+t "feel: a refresh process that fails leaves the list up to date and no text on the screen" "1 1 0" "$flfail"
+for p in $flpids; kill $p 2>/dev/null; end
+functions -e __tcg_fl_room __tcg_fl_slow __tcg_fl_left __tcg_copy __tcg_landing_from __tcg_conv __tcg_conv_lines
+set -e __tcg_fl_n
+rm -rf $fl $tmux_lives_claude_projects_dir
+set -gx tmux_lives_project_cache $flcache
 cleanup
 
 # --- theme picker and switcher: a client that shrinks under the open popup; fish's own errors ---
