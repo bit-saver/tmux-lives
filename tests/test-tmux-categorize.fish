@@ -12291,6 +12291,21 @@ t "typeahead: after a move in the settle window the moved-to pane shows in the p
 for p in $typids; kill $p 2>/dev/null; end
 cleanup
 
+# Text typed 5 ms a byte after the settle window, three times: its d is often read alone, and only the second look at the
+# terminal sees that more follows.
+fresh_server
+__tcg_kbd_client $tyk 0
+set -l typids (jobs -p)
+set -l tyc (__tcz_landing_new (__tcg_client_on 0))
+__tcg_ready "=$tyc:" '*d detach*'
+for i in 1 2 3
+    bash -c 'exec 4<>"$1" 5<> <(:); for c in c d " " "\"" / x "\""; do printf %s "$c" >&4; read -t 0.005 -u 5; done' _ $tyk
+    sleep 0.8
+end
+set -l tycw (__tcg_where $tyc)
+t "typeahead: cd \"/x\" typed 5 ms a byte after the settle window leaves the tab on its landing" "$tyc 1" "$tycw"
+for p in $typids; kill $p 2>/dev/null; end
+cleanup
 # Non-regression: a lone d typed after the settle window detaches.
 fresh_server
 __tcg_kbd_client $tyk 0
@@ -12910,7 +12925,8 @@ __tcg_conv $tmux_lives_claude_projects_dir/-fl/s.jsonl $fl/quokka now -
 set -l flcache $tmux_lives_project_cache
 set -gx tmux_lives_project_cache $fl/cache/projects.tsv
 __tcg_copy $fl/slow.fish "functions -c __tcz_landing_model __fl_bak
-function __tcz_landing_model; __fl_bak \$argv; test -e $fl/slow; or return 0; date +%s%3N >> $fl/started; sleep 1.5; end
+function __tcz_landing_model; __fl_bak \$argv; test -e $fl/hang; and date >> $fl/started; and sleep 100; test -e $fl/slow; or return 0; date +%s%3N >> $fl/started; sleep 1.5; end
+test -e $fl/seams; and source $fl/seams
 function tmux; contains -- capture-pane \$argv; and date +%s%3N >> $fl/caps; command tmux \$argv; end"
 function __tcg_fl_room --argument-names cat --description 'a fresh server with s1..s3 and the landing app of <cat> on _landing-1, past its settle window'
     fresh_server
@@ -13048,6 +13064,42 @@ for i in (seq 60); __tcg_screen_has =_landing-2: '* zz *' 1; or break; sleep 0.1
 set -a fltwo $flmiss (test $fllies -ge 20; and echo 1; or echo 0) (__tcg_screen_has =_landing-2: '* zz *' 1; and echo 1; or echo 0) (__tcg_screen_has =_landing-2: '*quokka*' 1; and echo 1; or echo 0)
 t "feel: two landing pages refresh each on its own: the open fold of one stays open beside the other's result, and it goes on when the other is gone" "1 1 0 1 0 1" "$fltwo"
 for p in $flpids; kill $p 2>/dev/null; end
+# With idle_after 0 every key wakes the page: each starts a refresh in place of the one under way.
+echo 'set -g tmux_lives_landing_idle_after 0' > $fl/seams
+__tcg_fl_room $fl/slow.fish
+set flpids (jobs -p)
+touch $fl/slow
+for i in 1 2 3; command tmux -L $sock send-keys -t =_landing-1: Down; sleep 0.3; end
+set -l flone (ps -A -ww -o args= | string match -r -- "^fish .*$fl/slow.fish landing-rows" | count)
+t "feel: three keys that each wake the page leave one refresh process" 1 "$flone"
+rm -f $fl/slow
+for p in $flpids; kill $p 2>/dev/null; end
+# A refresh every 0.3 s, so that discovery's tenth pass comes soon. Each one taken makes a capture.
+echo 'set -g tmux_lives_landing_idle_refresh 0.3' >> $fl/seams
+__tcg_fl_room $fl/slow.fish
+set flpids (jobs -p)
+set -l flnew (__tcg_screen_has =_landing-1: '*▸ inactive (1)*' 10; and echo 1; or echo 0)
+mkdir -p $fl/quince $tmux_lives_claude_projects_dir/-fq
+__tcg_conv $tmux_lives_claude_projects_dir/-fq/s.jsonl $fl/quince now -
+set -a flnew (__tcg_screen_has =_landing-1: '*▸ inactive (2)*' 150; and echo 1; or echo 0)
+set -l flcap0 (count < $fl/caps)
+for i in (seq 50); test (count < $fl/caps) -ge (math $flcap0 + 3); and break; sleep 0.1; end
+set -a flnew (__tcg_screen_has =_landing-1: '*▸ inactive (2)*' 1; and echo 1; or echo 0) (test (count < $fl/caps) -ge (math $flcap0 + 3); and echo 1; or echo 0)
+t "feel: a project added while the page is open appears, and is still there two refreshes later" "1 1 1 1" "$flnew"
+for p in $flpids; kill $p 2>/dev/null; end
+# A refresh that hangs is ended at the limit, and the next one brings the list up to date.
+echo 'set -g tmux_lives_landing_refresh_limit 1' > $fl/seams
+__tcg_fl_room $fl/slow.fish
+set flpids (jobs -p)
+rm -f $fl/started; touch $fl/hang
+for i in (seq 50); test -s $fl/started; and break; sleep 0.1; end
+set -l flhang (test -s $fl/started; and echo 1; or echo 0)
+rm -f $fl/hang
+command tmux -L $sock new-session -d -s zz -c /tmp
+set -a flhang (__tcg_screen_has =_landing-1: '* zz *' 70; and echo 1; or echo 0)
+t "feel: a refresh that hangs is ended, with its process and file, and the next one brings the list up to date" "1 1 0 0" "$flhang $(__tcg_fl_left $fl 15)"
+for p in $flpids; kill $p 2>/dev/null; end
+rm -f $fl/seams
 # A refresh process that fails: the app builds the rows itself, and no error text reaches its screen.
 string replace -r '^( *)(case landing-rows)$' '$1$2; __tcg_nosuchcmd; echo FL stderr >&2; echo ran >> '$fl'/failed; return 1' < $lcat > $fl/fail.fish
 __tcg_fl_room $fl/fail.fish

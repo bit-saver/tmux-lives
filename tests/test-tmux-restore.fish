@@ -185,6 +185,11 @@ t "choice: no last, saves present: the newest save with a pane" "mid|tmux_resurr
 set got (__tcr_restore tmux_resurrect_20260101T120000.txt)
 t "choice: a save written twice is restored as if written once" "twice|tmux-lives-restore" "$got"
 t "choice: ... and stays as it was" 4 (count < $rdir/tmux_resurrect_20260101T120000.txt)
+# The copy of an earlier restore, which cannot be written over: the save itself is restored, repeats and all.
+printf '%s\n' pane\tstale\t0 $state > $rdir/tmux-lives-restore; chmod 400 $rdir/tmux-lives-restore
+set got (__tcr_restore tmux_resurrect_20260101T120000.txt)
+t "choice: ... and over an old copy that cannot be replaced" "twice,twice|tmux_resurrect_20260101T120000.txt" "$got"
+rm -f $rdir/tmux-lives-restore
 find $rdir -name 'tmux_resurrect_*' -delete
 set got (__tcr_restore tmux_resurrect_20260105T000000.txt)
 t "choice: no save at all: nothing is restored" "none|tmux_resurrect_20260105T000000.txt" "$got"

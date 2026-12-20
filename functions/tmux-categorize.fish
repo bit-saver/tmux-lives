@@ -1834,12 +1834,13 @@ function __tcz_landing_refresh --description '__tcz_landing_refresh <self> [--op
     set -g __tcz_lr_pid $last_pid
     status job-control interactive
     set -g __tcz_lr_file $base.$__tcz_lr_pid
+    set -g __tcz_lr_since (__tcz_now_ms)
 end
 
 function __tcz_landing_refresh_end --description 'end the refresh under way, if any, taken or not; it removes its file'
     set -q __tcz_lr_pid; or return 0
     kill -s TERM -- -$__tcz_lr_pid 2>/dev/null
-    set -e __tcz_lr_pid __tcz_lr_file
+    set -e __tcz_lr_pid __tcz_lr_file __tcz_lr_since
 end
 
 function __tcz_landing_find --argument-names text --description 'pure: __tcz_landing_find <text> -- <model lines>: the rows whose name has <text> in it, case ignored: the closest one'"'"'s number, then every match'"'"'s in list order; nothing when none has. Closest: the name, or a session'"'"'s project, is <text>, else the name starts with it, else a word of it does, else it is anywhere; the first row among equals.'
@@ -2139,6 +2140,9 @@ function __tcz_landing --argument-names mode client --description 'the landing a
     and set idle_after (math "round($tmux_lives_landing_idle_after * 10)")
     string match -qr '^[0-9]+(\.[0-9]+)?$' -- "$tmux_lives_landing_idle_refresh"
     and set slow (math "min(255, max(1, round($tmux_lives_landing_idle_refresh * 10)))")
+    # How long a timed refresh may take, in ms (seam tmux_lives_landing_refresh_limit, in seconds; 10).
+    set -l limit 10000
+    string match -qr '^[1-9][0-9]*$' -- "$tmux_lives_landing_refresh_limit"; and set limit (math "$tmux_lives_landing_refresh_limit * 1000")
     while true
         # Live sessions re-snapshot every 3 s (15 s once idle) and after an action; the
         # idle-project list only every 10th pass and after an action (running
@@ -2253,6 +2257,11 @@ function __tcz_landing --argument-names mode client --description 'the landing a
                 end
                 # Nothing is painted until it is there or a key is.
                 while test "$tok" = timeout; and not test -e $__tcz_lr_file; and jobs -q $__tcz_lr_pid
+                    if test (math (__tcz_now_ms) - $__tcz_lr_since) -ge $limit
+                        # It hangs. The next timeout starts a fresh one.
+                        __tcz_landing_refresh_end
+                        break
+                    end
                     set tok (__tcz_popup_readkey $rkmode 2)
                 end
             end
@@ -2357,8 +2366,8 @@ function __tcz_landing --argument-names mode client --description 'the landing a
         contains -- $tok timeout quiet drained; or set -g __tcz_lp_note ''
         switch $tok
             case timeout
-                # The refresh is over. Without its file it failed: build the rows here.
-                test -e $__tcz_lr_file; or set stale 1
+                # The refresh is over. One that failed left no file: build the rows here. One the limit ended waits for the next timeout.
+                set -q __tcz_lr_pid; and not test -e $__tcz_lr_file; and set stale 1
             case up down
                 # Moves wrap around the ends; page keys stop at them. With a search typed they go from match to match.
                 if test -n "$__tcz_lp_find"
@@ -2723,8 +2732,9 @@ function __tcz_popup_list_lines --argument-names listwidth selidx current --desc
     end
 end
 
-function __tcz_strip_sgr --description 'strip ANSI SGR (colour) escapes from argv[1]'
-    string replace -ra '\x1b\[[0-9;]*m' '' -- "$argv[1]"
+function __tcz_strip_sgr --description 'strip ANSI SGR (colour) escapes from each argument'
+    set -q argv[1]; or return 0
+    string replace -ra '\x1b\[[0-9;]*m' '' -- $argv
 end
 
 function __tcz_popup_clip --argument-names w h --description '__tcz_popup_clip <w> <h> <lines...> -> the BOTTOM h lines (trailing blanks stripped, newest last), each truncated to w cols, top-padded with blanks to exactly h so the most recent line sits on the last row (bottom-anchored)'
@@ -2732,8 +2742,7 @@ function __tcz_popup_clip --argument-names w h --description '__tcz_popup_clip <
     test -n "$h"; and test "$h" -gt 0 2>/dev/null; or set h 20
     set -l lines $argv[3..]
     # drop trailing blank (whitespace-only, ignoring colour) lines so the last kept line is real
-    set -l bare
-    set -q lines[1]; and set bare (string replace -ra '\x1b\[[0-9;]*m' '' -- $lines | string trim)
+    set -l bare (__tcz_strip_sgr $lines | string trim)
     while set -q bare[1]; and test -z "$bare[-1]"
         set -e bare[-1]; set -e lines[-1]
     end

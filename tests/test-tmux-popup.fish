@@ -380,6 +380,7 @@ t "preview still goes through clip"  yes (string match -q '*__tcz_popup_clip*' -
 set -g CEN (__tcz_popup_clip 4 2 "$E"'[2mlist'"$E"'[0m' "$E"'[2mlists'"$E"'[0m')
 t "clip: a line that ends in color is cut only when it is too long" "list|lis…" "$(vis "$CEN[1]")|$(vis "$CEN[2]")"
 t "strip_sgr removes colour"  abc (__tcz_strip_sgr (printf '%s[31mabc%s[0m' $E $E))
+t "strip_sgr takes a list, blanks kept; nothing for none" "a||b 0" "$(__tcz_strip_sgr "$E"'[1ma' '' "b$E"'[0m' | string join '|') $(__tcz_strip_sgr | count)"
 
 # ---------------------------------------------------------------------
 # __tcz_popup_emit — a whole paint separates rows by real newlines (regression)
@@ -916,8 +917,8 @@ for m in text timeout
 end
 t "reader: bytes read in one go give the same tokens as bytes read one by one (18 inputs; those that do not)" "18 " "$kbn $kbbad"
 set -g __tcz_rk_left
-set -l kbk (printf '\e[B'(string repeat -n 40 j)q | __tcz_popup_readkey timeout 2>/dev/null) (count $__tcz_rk_left) $__tcz_rk_left[-1]
-t "reader: the first key of a burst leaves the rest kept, every byte of it" "down 41 71" "$kbk"
+set -l kbk (printf '\e[B'(string repeat -n 60 j)q | __tcz_popup_readkey timeout 2>/dev/null) (count $__tcz_rk_left) $__tcz_rk_left[-1]
+t "reader: the first key of a burst leaves the rest kept, every byte of it" "down 61 71" "$kbk"
 set -g __tcz_rk_left
 set -l kbs (sh -c 'printf "\033"; sleep 0.1; printf "[B"; sleep 0.1; printf "\033[5"; sleep 0.1; printf "~n"' | begin; __tcz_popup_readkey timeout; __tcz_popup_readkey timeout; __tcz_popup_readkey timeout; end 2>/dev/null)
 t "reader: a key split across reads is one key (an arrow after its Esc, PgUp before its ~)" "down pgup n" "$kbs"
