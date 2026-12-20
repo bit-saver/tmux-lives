@@ -176,12 +176,12 @@ walk via `__tcz_git_root`, then that root's basename, else the path's own basena
   basename — else a dotfiles repo at `$HOME/.git` collides every non-project directory.
 - `session_path` is **strictly dominated**: it equals the pane path until a `cd` and is stale after one.
 
-Sessions are born in the **invoking shell's cwd**, except `__tcz_commandeer`, which pins `$HOME` at its
-call site (not inside `__tcz_new_general`'s other, real-cwd caller) — reached via `client-session-changed` →
-`run-shell`, which executes at the tmux **server's** cwd, wherever the server was started.
+Sessions are born in the **invoking shell's cwd**, except `__tcz_commandeer`, which pins `$HOME` (its `run-shell`
+executes at the tmux **server's** cwd).
 
 Restored claude breadcrumbs **are stamped** (`@tmux_auto_name`, and the claude mark). The breadcrumb branch still `continue`s past the idle-kill; that half is
-load-bearing. **A claimed session is never revived** (resurrect drops options, so a copy loses its
+load-bearing. `__tmux_usable_save` picks the save: continuum can leave `last` dangling or a save doubled (two
+saves in one second; naming spec, 12-20). **A claimed session is never revived** (resurrect drops options, so a copy loses its
 claim): the fragment's `@resurrect-hook-post-save-layout` runs `claims-save`, listing claimed sessions
 in `tmux-lives-claims` beside each save; dispose kills a listed one with no client.
 
@@ -382,24 +382,21 @@ The theme picker and the switcher (the landing app in switch mode) are `display-
 **tmux 3.3a DROPS app-sent DECSET 2026**, so the sync wrapper never reaches ShellFish there: it paints
 progressively, and the symptom is *stuttering*, not a frozen screen.
 
-**Seed editor:** `a` = "show me what this seed does" (rebuild strips, stay in editor); `⏎` = "this is
-the seed — apply it and let me out" — both **local**, no tmux option, no tab OSC; applying the seed is
-not adopting a scheme. Staleness is **derived** from `$stripseed`, not tracked as a flag (see its
-declaration) — stale strips render faint, and the dim state is part of the row cache key.
+**Seed editor:** `a` rebuilds the strips and stays; `⏎` applies the seed and leaves: both **local**, no tmux
+option, no tab OSC; applying the seed is not adopting a scheme. Stale strips (derived from `$stripseed`) render
+faint.
 
-**Auto-apply was built, tried live and REJECTED** ("wayyyy too much") — do not re-propose it; a toggle
-doesn't rescue a feature whose cost is felt unasked. See `[[config_vs_adoption]]`.
+**Auto-apply was built, tried live and REJECTED** ("wayyyy too much"): `[[config_vs_adoption]]`.
 
 ---
 
 ## macOS
 
-Runtime-only persistence (no launchd units; continuum autosave + first-access restore), `/proc`→`ps`
-detection, bare cold-start on first attach.
+Runtime-only persistence (continuum autosave + first-access restore), `/proc`→`ps` detection.
 
 **`pgrep` is the expensive primitive on macOS and `ps` the cheap one — the Linux intuition inverts.**
 `/usr/bin/pgrep` delegates to the `sysmond` **root daemon**, walking every process *and thread* per call,
-with the cost **invisible from inside**. `pgrep` is **absent from the file entirely** — `[[macos_pgrep_sysmond]]`.
+unseen from inside. `pgrep` is **absent from the file** — `[[macos_pgrep_sysmond]]`.
 
 **On macOS a native-install claude pane's `pane_current_command` is its version (`2.1.270`)**. Detect claude
 with `__tcz_pane_is_claude`, never a literal cmd match.
@@ -522,7 +519,9 @@ per-tab `_landing-N` chooser (`general`, then `claude`: live sessions, then one 
 - **App** — diff-painted (idle refresh: no write); live rows every 3 s (15 s once idle; seams
   `tmux_lives_landing_idle_after`/`_idle_refresh`), projects every 10th pass. `n` new shell, `d` detaches,
   `q`/Esc no-ops in landing mode. Held moves: no capture, `__tcz_pf_keep`
-  reuses the last preview.
+  reuses the last preview. **No work of its own may make a key wait:** the timed refresh is a background process
+  (verb `landing-rows`, result file beside `projects.tsv`; an action drops it), the key reader takes all that is
+  waiting and keeps the rest in `__tcz_rk_left` (drain and prompts read it too), and a paint runs no per-row `math`.
 - **v4** — the category carries the layout: `general` (running folded in) first, `claude` live (overview order),
   then the fold rows (`__tcz_landing_fold_categories`): `inactive` stands for every idle project; the model's
   `--open` lists the recent ones by `<group>` plus `older`, `--all` everything (until the app restarts).
@@ -566,11 +565,11 @@ per-tab `_landing-N` chooser (`general`, then `claude`: live sessions, then one 
 
 ---
 
-## Current state — 2026-12-17
+## Current state — 2026-12-20
 
-Live on rocket at `ab07eb5`: the claude mark, the bar contract (Neurotto's half too), Tab/Space search, backtick
-launch (`setup launch cli`). macwork has v4.1 and search; the 12-17 update there is unverified. **Open:** which
-search key he keeps. **Next:** the workspace-TUI sidebar (`[[landing-session]]`). ⛔ Vault on
+Live on both: everything through `ab07eb5` (macwork by his word). Merged 12-20, awaiting `fisher update`: the
+restore that survives a broken `last`, and arrow taps at 8 ms. Rocket restarts Sundays 03:30. **Open:** which
+search key he keeps; whether opening a session restored after a restart continues its Claude. **Next:** the workspace-TUI sidebar (`[[landing-session]]`). ⛔ Vault on
 hold since 12-08: the landing spec's vault copy is pending.
 
 **Autostart needs a terminal and skips VS Code** (`__tmux_should_autostart`; why: `[[landing-session]]`).
