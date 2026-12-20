@@ -118,3 +118,13 @@ This also settles the claimed case cleanly: precedence already hides a stale dis
 - Any change to the `claude` / `running` / `general` classification, the picker's grouping, or the ownership guard.
 - Any change to how the claude task name is extracted.
 - Compaction or renumbering of existing `gen-N` names — stable once assigned, by existing design.
+
+## Amendment 2026-12-20: a restore finds a usable save
+
+**What happened.** Rocket restarts every Sunday at 03:30. On 2026-12-20 none of the sessions came back. The restore reads the save that the symlink `last` in the resurrect directory names; it named `tmux_resurrect_20261220T032336.txt`, and that file was gone, so the restore found nothing and returned. Saves up to 02:38 were intact, with all ten Claude sessions.
+
+**Why the file was gone.** tmux-continuum starts its save from the status bar, once per attached client, and releases its lock before the save has finished. With many tabs attached two saves can start in the same second; resurrect names the file by the second, so both write one file. The first links `last` to it; the second then compares the file with `last`, which is the same file, finds no change, and deletes it. Saves written twice (every line doubled) are the trace of the same race where the file survived: 2 in the three weeks before 2026-12-18, 6 in the three days after, with up to 13 tabs open.
+
+**Design.** The restore picks its save: the one `last` names when it can be read and holds at least one pane, else the newest save in the directory that does, and points `last` at it before restoring. A save written twice is restored as if written once. With no usable save it does what it did. The next regular save repairs `last` by itself, so nothing is added on the saving side: continuum and resurrect stay as they are.
+
+**Testing.** With the real restore function and a stub restore script on an isolated server: `last` good; dangling; naming an empty file; missing with saves present; a doubled save; no save at all. Once against the real `restore.sh` with a doubled save.
