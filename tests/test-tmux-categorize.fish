@@ -11932,8 +11932,9 @@ for i in (seq -w 1 80)
 end
 command tmux -L $sock kill-session -t =0
 set -l hrec /tmp/tcz-hrec-$fish_pid
-rm -f $hrec
-set -l hcmd "set -g tmux_categorize_test 1; source $lcat; function tmux; contains -- capture-pane \$argv; and date +%s%3N >> $hrec; command tmux \$argv; end; __tcz_landing"
+set -l hsz /tmp/tcz-hsz-$fish_pid
+rm -f $hrec $hsz
+set -l hcmd "set -g tmux_categorize_test 1; source $lcat; function tmux; contains -- capture-pane \$argv; and date +%s%3N >> $hrec; command tmux \$argv; end; function stty; contains -- size \$argv; and date +%s%3N >> $hsz; command stty \$argv; end; __tcz_landing"
 command tmux -L $sock new-session -d -s _landing-5 -c $HOME fish --no-config -c "$hcmd"
 sleep 40 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =_landing-5" /dev/null >/dev/null 2>&1 &
 set -l hpids (jobs -p)
@@ -11962,10 +11963,13 @@ echo "# hold: $hsteps rows in "(math $ht1 - $ht0)" ms = "(math --scale 1 "$hstep
 set -l hquiet (test $hduring -le 2; and echo 1; or echo 0)
 set -l hcaught (test $hafter -ge 1; and echo 1; or echo 0)
 t "app: holding Down captures no preview until input is quiet (2 stragglers allowed), then captures" "1 1" "$hquiet $hcaught"
+set -l hsized 0; set -l hsizes (cat $hsz 2>/dev/null)
+for ts in $hsizes; test $ts -ge $ht0; and test $ts -le $ht1; and set hsized (math $hsized + 1); end
+t "app: ... nor does it ask for the page's size then (2 stragglers allowed)" "1 1" "$(test (count $hsizes) -gt 0; and echo 1; or echo 0) $(test $hsized -le 2; and echo 1; or echo 0)"
 set -l hselok (string match -qr '^h[0-9]+$' -- "$hsel"; and echo 1; or echo 0)
 t "app (non-regression): after release the preview shows the row the pointer is on" "1 1" "$hselok $hshown"
 for p in $hpids; kill $p 2>/dev/null; end
-rm -f $hrec
+rm -f $hrec $hsz
 cleanup
 
 # --- typeahead: typed-ahead or pasted text never acts in the chooser ---

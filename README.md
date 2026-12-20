@@ -7,7 +7,7 @@ It keeps tmux sessions self-categorizing (claude / running / general), lands eve
 ## Requirements
 
 - tmux 3.3a or newer (the `set-hook` brace-block syntax used in the managed fragment requires it)
-- fish 3.x+
+- fish 3.6 or newer
 - [fisher](https://github.com/jorgebucaran/fisher)
 - git (for TPM plugin cloning)
 

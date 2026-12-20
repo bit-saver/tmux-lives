@@ -38,6 +38,8 @@ end
 
 set -g tmux_categorize_test 1
 source $plugindir/functions/tmux-categorize.fish
+# The legend shows the launch option from the per-pass memo: loaded and empty here, so that no paint asks a real server.
+set -g __tcz_tmux_loaded 1
 
 # ---------------------------------------------------------------------
 # __tcz_popup_layout: cols -> "listwidth previewwidth"
@@ -337,21 +339,21 @@ functions -e __tcp_bg
 # lines stripped, bottom-anchored (blank rows on top), each truncated to w cols.
 # The very bottom of the preview must be the session's most recent line.
 # ---------------------------------------------------------------------
-set -g CB (printf 'l1\nl2\nl3\nl4\n' | __tcz_popup_clip 10 2)
+set -g CB (__tcz_popup_clip 10 2 l1 l2 l3 l4)
 t "clip keeps h lines"            2      (count $CB)
 t "clip bottom row = most recent" "l4"   (vis "$CB[2]")
 t "clip shows the TAIL not head"  "l3"   (vis "$CB[1]")
 # trailing blank lines stripped so the bottom is real content, not whitespace
-set -g CT (printf 'top\nmid\nlast\n\n\n' | __tcz_popup_clip 10 2)
+set -g CT (__tcz_popup_clip 10 2 top mid last '' '')
 t "clip strips trailing blanks"   "last" (vis "$CT[2]")
 t "clip row above the bottom"     "mid"  (vis "$CT[1]")
 # short content bottom-anchored: padded to h with blank rows ON TOP, content at bottom
-set -g CS (printf 'only\n' | __tcz_popup_clip 10 3)
+set -g CS (__tcz_popup_clip 10 3 only)
 t "clip pads to exactly h rows"   3      (count $CS)
 t "clip pins content to last row" "only" (vis "$CS[3]")
 t "clip top row blank when short" ""     "$CS[1]"
 # width truncation still applies, measured in COLUMNS (wide-char aware)
-set -g CW (printf 'aaaaa✅bbbbb\n' | __tcz_popup_clip 7 1)
+set -g CW (__tcz_popup_clip 7 1 aaaaa✅bbbbb)
 t "clip truncates to w columns"   ok     (test (string length --visible "$CW[1]") -le 7; and echo ok; or echo OVER)
 # __tcz_popup_preview must target through __tcz_session_target's exact "=name:"
 # form, not plainly -- a bare or unslashed "=name" target can resolve against
@@ -361,19 +363,22 @@ t "clip truncates to w columns"   ok     (test (string length --visible "$CW[1]"
 set -g PV (functions __tcz_popup_preview | string collect)
 t "preview extraction is non-empty" yes (test -n "$PV"; and echo yes; or echo no)
 t "preview targets through __tcz_session_target" yes (string match -q '*-t (__tcz_session_target*' -- "$PV"; and echo yes; or echo no)
-t "preview pipes through clip"  yes (string match -q '*__tcz_popup_clip*' -- "$PV"; and echo yes; or echo no)
+t "preview goes through clip"  yes (string match -q '*__tcz_popup_clip*' -- "$PV"; and echo yes; or echo no)
 
 # clip: an SGR-only trailing line counts as blank, so real content is bottom-anchored
-set -g CBE (printf 'real\n%s[0m\n' $E | __tcz_popup_clip 10 2)
+set -g CBE (__tcz_popup_clip 10 2 real "$E"'[0m')
 t "clip treats SGR-only line as blank"  real (vis "$CBE[2]")
 # clip: each content line ends with a reset so colour can't bleed into the divider
-set -g CRS (printf '%s[31mhot\n' $E | __tcz_popup_clip 10 1)
+set -g CRS (__tcz_popup_clip 10 1 "$E"'[31mhot')
 t "clip line ends with reset"  yes (printf '%s' "$CRS[1]" | string match -qr '\x1b\[0m$'; and echo yes; or echo no)
 # preview now captures WITH escapes
 set -g PVE (functions __tcz_popup_preview | string collect)
 t "preview uses capture-pane -e"  yes (string match -q '*capture-pane -e*' -- "$PVE"; and echo yes; or echo no)
-t "preview still pipes through clip"  yes (string match -q '*__tcz_popup_clip*' -- "$PVE"; and echo yes; or echo no)
+t "preview still goes through clip"  yes (string match -q '*__tcz_popup_clip*' -- "$PVE"; and echo yes; or echo no)
 # strip helper
+# clip: a line that fits stays whole when it ends in a color escape, which string shorten alone would cut
+set -g CEN (__tcz_popup_clip 4 2 "$E"'[2mlist'"$E"'[0m' "$E"'[2mlists'"$E"'[0m')
+t "clip: a line that ends in color is cut only when it is too long" "list|lis…" "$(vis "$CEN[1]")|$(vis "$CEN[2]")"
 t "strip_sgr removes colour"  abc (__tcz_strip_sgr (printf '%s[31mabc%s[0m' $E $E))
 
 # ---------------------------------------------------------------------
@@ -389,6 +394,50 @@ set -g ENL (wc -l < /tmp/tcz-emit-$fish_pid | string trim)
 rm -f /tmp/tcz-emit-$fish_pid
 set -g __tcz_pe_prev; set -g __tcz_pe_force 1
 t "emit: a whole paint puts newlines between rows only (8 rows, 7 newlines)" 7 "$ENL"
+
+# --- what is drawn: previews, rows, frames and the painter's bytes, for recorded screens, as one checksum ---
+# Plain, colored, wide, zero-width, cut and blank lines, at sizes with and without a preview, a page too small for a frame,
+# a held move, a search and a scrolled list. Recorded from the code that drew line by line; a change here is a change on screen.
+function __tcp_drawn --description 'draw the recorded screens at the test'"'"'s sizes'
+    set -l wide (string repeat -n 70 ab); set -l rule (string repeat -n 130 ─)
+    set -g __tcp_fill; for i in 1 2 3 4 5 6 7 8 9
+        set -a __tcp_fill (printf '\e[38;5;%dmline %d \e[1mlorem ipsum\e[0m dolor \e[48;5;236m%s\e[0m %d' (math $i + 20) $i $wide $i)
+    end
+    set -g __tcp_mix (printf '\e[1m●\e[0m 日本語テスト \e[38;2;9;200;9mcolored, 漢字 as well\e[39m and plain') "  ⎿ ─── no color $wide" (printf '\e[32mok\e[39m') \
+        (printf 'cafe\u0301 '(string repeat -n 30 x)) -- '-n %s %% \\ $HOME' (printf '\e[1;38;5;208m%s\e[0m' $rule) (printf '\e[7m%s\e[0m' $rule)
+    set -g __tcp_short '$ ls' 'a  b' '' '$ ' (printf '\e[0m') '  ' ''
+    function tmux; string match -rq '^=(?<n>[^:]*)' -- $argv[-1]; set -l v __tcp_$n; set -q $v[1]; and printf '%s\n' $$v; end
+    set -l model (printf '%s\tgeneral\t0\t9\t%s\n' fill fill mix 'a name that is cut 日本語 here somewhere' short short) \
+        (printf '%s\tclaude\t%s\t9\t%s\n' none 1 'app · task' c2 0 'b' c3 0 'app · another') (printf '/d/p\t%s\t0\t1000000000\tp · 2d' $__tcz_landing_groups[1])
+    for n in fill mix short none
+        for wh in '119 12' '40 5' '13 3' '1 2'
+            __tcz_popup_preview $n (string split ' ' $wh)
+        end
+    end
+    for lpr in '40 60 20' '30 0 12' '30 40 4' '30 40 1' '30 40 0' '30 0 0'
+        set -l s (string split ' ' $lpr)
+        set -e __tcz_pd_top
+        for i in 0 1 2 4 5 1; __tcz_popup_frame $i $s fill 203 -- $model; end
+        set -g __tcz_pf_keep 1; __tcz_popup_frame 2 $s '' 37 -- $model; set -g __tcz_pf_keep 0
+        set -g __tcz_lp_find app; set -g __tcz_lp_hits 4 6
+        __tcz_popup_frame 3 $s '' 37 -- $model
+        set -e __tcz_lp_find __tcz_lp_hits
+    end
+    for rc in '24 100' '12 50' '4 80' '2 80'
+        set -l s (string split ' ' $rc)
+        set -g __tcz_pe_prev; set -g __tcz_pe_force 1; set -e __tcz_lp_key
+        for i in 0 1 2 2 4 1; __tcz_landing_paint $i $s (math $i % 2) landing '' -- $model; end
+    end
+    functions -e tmux; set -e __tcp_fill __tcp_mix __tcp_short __tcz_pd_top __tcz_lp_key
+end
+t "drawn: the recorded screens, byte for byte" "3175503368 47555" (__tcp_drawn | cksum | string join ' ')
+# A paint starts no process of its own: seq is the one it used to.
+set -g __tcp_seqs 0
+function seq; set -g __tcp_seqs (math $__tcp_seqs + 1); command seq $argv; end
+__tcp_drawn >/dev/null
+t "drawn: ... without starting a seq" 0 "$__tcp_seqs"
+functions -e seq __tcp_drawn; set -e __tcp_seqs
+set -g __tcz_pe_prev; set -g __tcz_pe_force 1
 
 # --- frame: a selection below the fold scrolls into view ---
 set -g SCM
@@ -648,7 +697,6 @@ end
 t "paint: the landing legend, ⇥␣ search after ⏎ open, fits 79 columns" " LANDING  ↑↓ move   ⏎ open    ⇥␣ search n new     r resume  x kill    d detach" "$lgw[1]"
 t "paint: the switcher's legend fits 92 columns; one column less cuts the last word of either" " SWITCHING  ↑↓ move   ⏎ open    ⇥␣ search n new     r resume  x kill    d detach  esc close|d deta…|esc clo…" "$lgw[3]|$(string match -r 'd deta…$' -- $lgw[2])|$(string match -r 'esc clo…$' -- $lgw[4])"
 # The launch key, with an app set (setup launch; the option as a refresh reads it, in the per-pass memo).
-set -g __tcz_tmux_loaded 1
 set -l lgl; set -l lglrc
 for c in 'landing 89 cli --fast' 'landing 88 cli' 'switch 102 ~/bin/my.app x' 'switch 101 my.app' 'landing 89 neurotto-cli' 'landing 89'
     set -l cm (string split -m 2 ' ' -- $c)
@@ -664,7 +712,7 @@ t "paint: ... a name over 7 columns is cut, its gap kept; with none set there is
 set -g __tcz_tmux_g_launch cli
 for i in 1 2; __tcz_landing_paint 0 30 89 0 landing '' -- $BM > /dev/null; set -a lglrc $status; end
 t "paint: a frame that differs only in the app is painted; the same one again is not" "0 1 1" "$lglrc $(string match -q '*` cli*' -- (vis $__tcz_pe_prev[2]); and echo 1; or echo 0)"
-set -e __tcz_tmux_g_launch; set -e __tcz_tmux_loaded
+set -e __tcz_tmux_g_launch
 # A search takes the legend's place. BM's rows: g1, g2, cp, pi.
 set -g __tcz_pe_prev; set -g __tcz_pe_force 1; set -e __tcz_lp_key
 set -g __tcz_lp_find ''; set -g __tcz_lp_hits
@@ -850,6 +898,49 @@ for m in timeout ''
     set -a rksl (printf ' ' | __tcz_popup_readkey $m 2>/dev/null) (printf '`' | __tcz_popup_readkey $m 2>/dev/null)
 end
 t "readkey: Space is space and backtick launch (in text mode they are characters, above)" "space launch space launch" "$rksl"
+
+# The landing app reads all that is waiting and keeps what it has not used (__tcz_rk_left, set only there).
+function __tcp_keys --argument-names mode --description 'eight readkey tokens from stdin'
+    for i in 1 2 3 4 5 6 7 8; __tcz_popup_readkey $mode; end 2>/dev/null
+end
+set -l kbbad; set -l kbn 0
+for m in text timeout
+    for q in '\e[B\e[B\e[Bq' 'cd "/x"\r' '\e[5~\e[3~j\eOA' '\e\e[An' 'y\e' '\e\x7fx\x7f\t' '\r\nx' 'é\x00j' ''
+        set -e __tcz_rk_left
+        set -l one (printf $q | __tcp_keys $m | string join ,)
+        set -g __tcz_rk_left
+        set -l all (printf $q | __tcp_keys $m | string join ,)
+        set kbn (math $kbn + 1)
+        test "$one" = "$all"; or set -a kbbad "$m $q: $one / $all"
+    end
+end
+t "reader: bytes read in one go give the same tokens as bytes read one by one (18 inputs; those that do not)" "18 " "$kbn $kbbad"
+set -g __tcz_rk_left
+set -l kbk (printf '\e[B'(string repeat -n 40 j)q | __tcz_popup_readkey timeout 2>/dev/null) (count $__tcz_rk_left) $__tcz_rk_left[-1]
+t "reader: the first key of a burst leaves the rest kept, every byte of it" "down 41 71" "$kbk"
+set -g __tcz_rk_left
+set -l kbs (sh -c 'printf "\033"; sleep 0.1; printf "[B"; sleep 0.1; printf "\033[5"; sleep 0.1; printf "~n"' | begin; __tcz_popup_readkey timeout; __tcz_popup_readkey timeout; __tcz_popup_readkey timeout; end 2>/dev/null)
+t "reader: a key split across reads is one key (an arrow after its Esc, PgUp before its ~)" "down pgup n" "$kbs"
+# The prompt and the drain take the kept bytes first.
+function __tcz_landing_say; end
+set -g __tcz_rk_left 79 6a
+__tcz_landing_confirm 'kill s' </dev/null 2>/dev/null; set -l kbp $status (__tcz_popup_readkey timeout </dev/null 2>/dev/null)
+set -g __tcz_rk_left
+set -a kbp (printf 'nj' | begin; __tcz_landing_confirm 'kill s'; echo $status; __tcz_popup_readkey timeout; end 2>/dev/null)
+t "prompt: it takes the key kept behind the x, one key only: what is right behind its y or n is the next key" "0 down 1 down" "$kbp"
+functions -e __tcz_landing_say
+set -g __tcz_rk_left 64 22 0d
+__tcz_tty_drain other </dev/null 2>/dev/null; set -l kbd $status "$__tcz_rk_left"
+set -g __tcz_rk_left 64 22
+__tcz_tty_drain enter </dev/null 2>/dev/null; set -a kbd $status
+begin; string repeat -N -n 3000 a; printf '\r'; end | begin; __tcz_popup_readkey timeout; __tcz_tty_drain other; echo $status; __tcz_popup_readkey timeout; end 2>/dev/null | read -laz kbb
+t "drain: what is kept goes too, and tells whether the burst ended in Return; so does a burst of 3000 bytes, to its end" "0  1 a 0 timeout" "$kbd $kbb"
+# The theme picker's other reader (__tcz_thp_readchar) reads the tty itself: nothing may be kept there.
+set -e __tcz_rk_left
+set -l kbt (printf '\e[Bqj' | begin; __tcz_popup_readkey timeout; cat; end 2>/dev/null)
+t "reader (guard): without the landing app's list a key takes its own bytes only" "down qj" "$kbt"
+set -e __tcz_rk_byte
+functions -e __tcp_keys
 
 # n: the landing app's new-shell key. The reader is shared, so the theme picker must
 # have no case for it (it stays a harmless no-op there, as `other` was). Bodies captured first.

@@ -2003,15 +2003,12 @@ function __tcz_landing_header_line --argument-names listw prevw cols color --des
 end
 
 function __tcz_tty_drain --argument-names last --description 'discard input until 0.3 s pass with none: a burst whose tail straggles in over several reads is one burst. <last> is the key token read just before; true when the burst, that key included, ended in Return.'
-    set -l got x
-    while test -n "$got"
-        # VMIN 0 still returns at once while bytes flow; only the final, empty read waits.
-        stty min 0 time 3 2>/dev/null
-        set got ''
-        dd bs=4096 count=1 2>/dev/null | tail -c 1 | od -An -tx1 | string trim | read got
-        test -n "$got"; and set last $got
+    # A read returns at once while bytes flow; only the final, empty one waits.
+    while __tcz_popup_readbyte 3
+        set last $__tcz_rk_byte $__tcz_rk_left
+        set -g __tcz_rk_left
     end
-    contains -- "$last" enter 0d 0a
+    contains -- "$last[-1]" enter 0d 0a
 end
 
 function __tcz_tty_size --description 'the tty'"'"'s rows and columns, one per line; nothing (status 1) when stty cannot tell'
@@ -2040,9 +2037,8 @@ end
 function __tcz_landing_confirm --argument-names what --description 'ask "<what> ?  (y/n)" on the legend'"'"'s row and read one key: true on y or Y.'
     __tcz_landing_say "$what ?  (y/n)"
     stty min 1 time 0 2>/dev/null
-    set -l ans ''
-    dd bs=1 count=1 2>/dev/null | od -An -tx1 | string trim | read ans
-    test "$ans" = 79; or test "$ans" = 59
+    __tcz_popup_readbyte
+    contains -- "$__tcz_rk_byte" 79 59
 end
 
 function __tcz_landing --argument-names mode client --description 'the landing app: a full-pane chooser that never exits on its own (q and Esc are no-ops; pane-died respawns a crash). `switch <client> [--take]`: the switcher, the same app in a popup over <client>'"'"'s session -- that session marked [current] under the pointer, no settle window; an action, d, q or Esc closes it.'
@@ -2076,7 +2072,8 @@ function __tcz_landing --argument-names mode client --description 'the landing a
     set -e __tcz_lp_key
     set -g __tcz_lp_note ''
     set -e __tcz_lp_find __tcz_lp_hits        # the search text, set (if empty) while a search is open, and the matching rows
-    set -l model; set -l disc; set -l sel 0; set -l size ''
+    set -g __tcz_rk_left              # input read and not used yet (__tcz_popup_readbyte)
+    set -l model; set -l disc; set -l sel 0; set -l size ''; set -l rows; set -l cols
     set -l stale 1                    # re-snapshot on the next turn
     set -l pass 0                     # 0 = the idle-project list is due
     set -l pending ''                 # a key already read: past a held move, or at the first paint
@@ -2155,11 +2152,13 @@ function __tcz_landing --argument-names mode client --description 'the landing a
             set -q __tcz_lp_find; and set -g __tcz_lp_hits (__tcz_landing_find "$__tcz_lp_find" -- $model)[2..]
             set stale 0
         end
-        set -l rows 24; set -l cols 80
-        set -l sz (__tcz_tty_size); and set rows $sz[1]; and set cols $sz[2]
-        if test "$rows $cols" != "$size"
-            set size "$rows $cols"
-            set -g __tcz_pe_force 1
+        if test $hold -eq 0
+            set rows 24; set cols 80
+            set -l sz (__tcz_tty_size); and set rows $sz[1]; and set cols $sz[2]
+            if test "$rows $cols" != "$size"
+                set size "$rows $cols"
+                set -g __tcz_pe_force 1
+            end
         end
         __tcz_landing_paint $sel $rows $cols $hold $mode "$current" -- $model
         if test $settle -eq 3
@@ -2167,8 +2166,7 @@ function __tcz_landing --argument-names mode client --description 'the landing a
             set settle 1
             set pending enter
             while test "$pending" = enter
-                stty min 0 time 0 2>/dev/null
-                set pending (__tcz_popup_readkey timeout)
+                set pending (__tcz_popup_readkey timeout 0)
             end
             test "$pending" = timeout; and set pending ''
         end
@@ -2185,9 +2183,7 @@ function __tcz_landing --argument-names mode client --description 'the landing a
             else if test $idle -ge $idle_after
                 set wait $slow
             end
-            # readkey's Esc path leaves the tty blocking: re-arm the timeout every time.
-            stty min 0 time $wait 2>/dev/null
-            set tok (__tcz_popup_readkey $rkmode)
+            set tok (__tcz_popup_readkey $rkmode $wait)
             if test "$tok" = timeout; and test $hold -eq 1
                 # Input went quiet after a move: repaint with the preview, without a refresh.
                 set hold 0
@@ -2216,8 +2212,9 @@ function __tcz_landing --argument-names mode client --description 'the landing a
                     set tok drained
                     break
                 end
-                stty min 0 time 0 2>/dev/null
-                set tok (__tcz_popup_readkey text)
+                # With nothing kept, the last read took all there was.
+                set tok timeout
+                set -q __tcz_rk_left[1]; and set tok (__tcz_popup_readkey text 0)
             end
             if test "$__tcz_lp_find" != "$was"
                 # The pointer goes to the closest match; with none it stays.
@@ -2243,29 +2240,25 @@ function __tcz_landing --argument-names mode client --description 'the landing a
             # Held keys: discard queued repeats, one step per frame. A different key read past is kept for the next
             # turn, where these same rules apply to it. A move never leaves the landing: it acts in the settle window
             # too, and does not end it.
-            set -l k2 $tok
-            while contains -- $k2 up down pgup pgdn
-                stty min 0 time 0 2>/dev/null
-                set k2 (__tcz_popup_readkey $rkmode)
+            # With nothing kept, the last read took all there was.
+            while set -q __tcz_rk_left[1]; and test -z "$pending"
+                set pending (__tcz_popup_readkey $rkmode 0)
+                contains -- $pending up down pgup pgdn timeout; and set pending ''
             end
-            test "$k2" = timeout; or set pending $k2
         else if not contains -- $tok timeout quiet $__tcz_landing_find_keys
             # A key acts only alone. More input already pending means typed-ahead or pasted text (ShellFish
             # types `cd "<dir>"` + Enter into every new tab): drain it all, act on none. Not the search keys:
             # they only open the search, and what is queued behind them is its text.
-            stty min 0 time 0 2>/dev/null
-            set -l k2 (__tcz_popup_readkey timeout)
+            set -l k2 (__tcz_popup_readkey timeout 0)
             if test "$tok $k2" = 'enter enter'
                 # CR LF is one Return, not a burst. The tty turns a CR into an LF, so it reads as two Enters.
-                stty min 0 time 0 2>/dev/null
-                set k2 (__tcz_popup_readkey timeout)
+                set k2 (__tcz_popup_readkey timeout 0)
             end
             if test $settle -gt 0; and contains -- "$k2" timeout $tok
                 # Alone so far: typed-ahead text has more behind it, a person's key at most its own repeats.
                 set k2 $tok
                 while test "$k2" = "$tok"
-                    stty min 0 time 3 2>/dev/null
-                    set k2 (__tcz_popup_readkey timeout)
+                    set k2 (__tcz_popup_readkey timeout 3)
                 end
             end
             if test "$k2" != timeout
@@ -2500,52 +2493,15 @@ function __tcz_popup_layout --argument-names cols --description 'cols -> "listwi
     echo "$list $prev"
 end
 
-function __tcz_popup_truncate --argument-names text width --description 'truncate text to <width> DISPLAY COLUMNS with trailing … (wide/zero-width AND SGR-aware; never cuts mid-escape; resets colour before the …)'
+function __tcz_popup_shorten --argument-names width --description 'pure: __tcz_popup_shorten <width> <lines...>: each line cut to <width> DISPLAY COLUMNS with a trailing … (wide/zero-width AND SGR-aware; never cuts mid-escape; a line with color in it resets it before the …)'
+    set -q argv[2]; or return 0
+    # string shorten also cuts a line that fits when it ends in an escape: a zero-width space goes last while it looks.
+    string shorten -m $width -c \e'[0m…' -- $argv[2..]\u200b | string trim -r -c \u200b | string replace -r '^([^\e]*)\e\[0m…$' '$1…'
+end
+
+function __tcz_popup_truncate --argument-names text width --description 'truncate text to <width> DISPLAY COLUMNS (__tcz_popup_shorten); nothing for a width below 1'
     test -n "$width"; and test "$width" -gt 0 2>/dev/null; or begin; echo ''; return 0; end
-    # Fast path: already fits. `string length --visible` ignores SGR escapes.
-    if test (string length --visible -- "$text") -le $width
-        echo -- "$text"
-        return 0
-    end
-    set -l ESC (printf '\e')
-    set -l budget (math "$width - 1")
-    # Tokenize into SGR/CSI escapes (zero display width, copied verbatim) and plain-text
-    # runs in ONE regex pass, then accumulate by RUN. This avoids the per-character
-    # `string length --visible`/`math` calls that made the old slow path O(line length)
-    # (~12ms/call on a wide colored pane -> ~130ms per 24-row preview redraw -> a laggy
-    # picker). Only a run that straddles the budget is walked, and only when it holds
-    # wide/zero-width chars. `capture-pane -e` emits SGR only, so a lone ESC (no `[`)
-    # falls through as its own token and is treated as zero-width, never split.
-    set -l out ''
-    set -l acc 0
-    set -l sawsgr 0
-    for tok in (string match -a -r '\e\[[0-9;?]*[A-Za-z]|[^\e]+|\e' -- "$text")
-        if test (string sub -l 1 -- "$tok") = "$ESC"
-            set out "$out$tok"; set sawsgr 1
-            continue
-        end
-        set -l vw (string length --visible -- "$tok")
-        if test (math "$acc + $vw") -le $budget
-            set out "$out$tok"; set acc (math "$acc + $vw")
-            continue
-        end
-        # this run overflows the budget: keep as many display columns as still fit
-        set -l need (math "$budget - $acc")
-        test $need -le 0; and break
-        if test (string length -- "$tok") -eq $vw
-            set out "$out"(string sub -l $need -- "$tok")     # all width-1 -> exact slice
-        else
-            for c in (string split '' -- "$tok")              # wide/zero-width -> walk this run only
-                set -l cw (string length --visible -- "$c")
-                test (math "$acc + $cw") -gt $budget; and break
-                set out "$out$c"; set acc (math "$acc + $cw")
-            end
-        end
-        break
-    end
-    set -l rst ''
-    test $sawsgr -eq 1; and set rst (printf '\e[0m')
-    echo -- "$out$rst…"
+    __tcz_popup_shorten $width "$text"
 end
 
 function __tcz_popup_list_row --argument-names listwidth sel current row find --description 'pure: one chooser row, exactly <listwidth> columns, between its section'"'"'s rail and a right rail two columns in: green in general, orange in the claude section, gray for the fold rows. A parked row is faint and marked [exited]. <sel> = 1: the pointer in the rail cell and the band behind the text. <current>: the [current] session. <find>: a search'"'"'s text, marked in the name.'
@@ -2703,34 +2659,22 @@ function __tcz_strip_sgr --description 'strip ANSI SGR (colour) escapes from arg
     string replace -ra '\x1b\[[0-9;]*m' '' -- "$argv[1]"
 end
 
-function __tcz_popup_clip --argument-names w h --description 'stdin lines -> the BOTTOM h lines (trailing blanks stripped, newest last), each truncated to w cols, top-padded with blanks to exactly h so the most recent line sits on the last row (bottom-anchored)'
+function __tcz_popup_clip --argument-names w h --description '__tcz_popup_clip <w> <h> <lines...> -> the BOTTOM h lines (trailing blanks stripped, newest last), each truncated to w cols, top-padded with blanks to exactly h so the most recent line sits on the last row (bottom-anchored)'
     test -n "$w"; and test "$w" -gt 0 2>/dev/null; or set w 40
     test -n "$h"; and test "$h" -gt 0 2>/dev/null; or set h 20
-    set -l lines
-    while read -l l
-        set -a lines "$l"
-    end
+    set -l lines $argv[3..]
     # drop trailing blank (whitespace-only, ignoring colour) lines so the last kept line is real
-    while test (count $lines) -gt 0; and test -z (string trim -- (__tcz_strip_sgr "$lines[-1]"))
-        set -e lines[-1]
+    set -l bare
+    set -q lines[1]; and set bare (string replace -ra '\x1b\[[0-9;]*m' '' -- $lines | string trim)
+    while set -q bare[1]; and test -z "$bare[-1]"
+        set -e bare[-1]; set -e lines[-1]
     end
-    set -l n (count $lines)
     # keep only the most recent h lines (the tail — what's happening now)
-    if test $n -gt $h
-        set lines $lines[(math "$n - $h + 1")..-1]
-        set n $h
-    end
+    set -l n (count $lines)
+    test $n -gt $h; and set lines $lines[(math $n - $h + 1)..-1]
     # bottom-anchor: blank rows on top so the newest line lands on the last row
-    set -l pad (math "$h - $n")
-    if test $pad -gt 0
-        for i in (seq $pad)
-            echo ''
-        end
-    end
-    set -l RST (printf '\e[0m')
-    for l in $lines
-        printf '%s%s\n' (__tcz_popup_truncate "$l" $w) $RST
-    end
+    test $n -lt $h; and string repeat -N -n (math $h - $n) \n
+    test $n -gt 0; and printf '%s\e[0m\n' (__tcz_popup_shorten $w $lines)
 end
 
 function __tcz_popup_preview --argument-names session w h --description 'colored capture-pane (-e) of session active pane, clipped to w×h'
@@ -2738,7 +2682,7 @@ function __tcz_popup_preview --argument-names session w h --description 'colored
     # capture-pane needs the same exact-session form as list-panes: a bare or
     # "=name" (no colon) target can resolve against another session's WINDOW
     # of the same name, so "=name:" pins it to the session part, exactly.
-    tmux capture-pane -e -p -t (__tcz_session_target "$session") 2>/dev/null | __tcz_popup_clip $w $h
+    __tcz_popup_clip $w $h (tmux capture-pane -e -p -t (__tcz_session_target "$session") 2>/dev/null)
 end
 
 function __tcz_legend_row --argument-names pitch --description 'pure: one aligned key-legend row — argv[2..] = <key> <label> pairs; each cell = key (key color) + space + label (muted) padded to <pitch> visible cols; leading space. The shared key-legend convention for every tmux-lives popup.'
@@ -2758,20 +2702,30 @@ function __tcz_legend_row --argument-names pitch --description 'pure: one aligne
     printf '%s' "$out"
 end
 
-function __tcz_popup_readkey --argument-names mode --description 'read one keystroke -> up|down|pgup|pgdn|left|right|v|w|V|s|S|e|E|d|D|o|O|p|P|m|M|a|r|b|t|z|c|n|tab|space|launch|enter|cancel|kill|timeout|other; with mode=timeout an empty read returns timeout instead of cancel; with mode=text so does it, and a printable character is +<itself>, Backspace back'
-    # Read RAW bytes with an inline `dd | … | read` pipeline. Why not simpler:
-    #  - fish `read` on the tty runs fish's line editor and SWALLOWS arrow escape
-    #    sequences (treats them as cursor-move), so they never reach us.
-    #  - dd reads bytes verbatim, but it must be the HEAD of a pipeline in this
-    #    function — a command substitution `(dd …)` inside a function that is a
-    #    pipe's RHS does NOT inherit the piped stdin (fish quirk). `… | read VAR`
-    #    sets VAR in scope. Bytes are compared as hex.
+function __tcz_popup_readbyte --argument-names wait --description 'read the next input byte, as hex, into __tcz_rk_byte; empty (status 1) when none comes. <wait>: in tenths of a second, for the landing app; without it the tty settings decide.'
+    # Why dd: fish's own read on the tty runs its line editor, which swallows the arrows' escape sequences. And dd heads
+    # a pipeline because a (dd …) in a function that is a pipe's RHS does not inherit the piped stdin (fish quirk).
+    if set -q __tcz_rk_left
+        # The landing app (__tcz_rk_left is set) reads all that is waiting and keeps there what it has not used.
+        if not set -q __tcz_rk_left[1]
+            test -n "$wait"; and stty min 0 time $wait 2>/dev/null
+            dd bs=1024 count=1 2>/dev/null | od -An -v -tx1 | read -gaz __tcz_rk_left
+        end
+        set -g __tcz_rk_byte "$__tcz_rk_left[1]"
+        set -e __tcz_rk_left[1]
+    else
+        dd bs=1 count=1 2>/dev/null | od -An -tx1 | string trim | read -g __tcz_rk_byte
+    end
+    test -n "$__tcz_rk_byte"
+end
+
+function __tcz_popup_readkey --argument-names mode wait --description 'read one keystroke -> up|down|pgup|pgdn|left|right|v|w|V|s|S|e|E|d|D|o|O|p|P|m|M|a|r|b|t|z|c|n|tab|space|launch|enter|cancel|kill|timeout|other; with mode=timeout an empty read returns timeout instead of cancel; with mode=text so does it, and a printable character is +<itself>, Backspace back. <wait>: see __tcz_popup_readbyte.'
     # left/right (h/l + CSI C/D) and v/w are only consumed by the cap-picker's
     # direction-flip / vividness / wheel controls; the landing loop's switch has no
     # matching case for any of them so it silently ignores them there (same as
     # any other token its cases don't list).
-    set -l b ''
-    dd bs=1 count=1 2>/dev/null | od -An -tx1 | string trim | read b
+    __tcz_popup_readbyte $wait
+    set -l b $__tcz_rk_byte
     if test -z "$b"
         contains -- "$mode" timeout text; and echo timeout; or echo cancel
         return
@@ -2818,22 +2772,25 @@ function __tcz_popup_readkey --argument-names mode --description 'read one keyst
         case 4d; echo M; return                      # M (theme-picker: toggle mode, same as m)
     end
     if test "$b" = 1b                                # ESC
-        # bare ESC vs CSI (\e[…) / SS3 (\eO…) arrow: non-blocking follow-read
-        stty min 0 time 1 2>/dev/null
-        set -l b2 ''
-        dd bs=1 count=1 2>/dev/null | od -An -tx1 | string trim | read b2
+        # bare ESC vs CSI (\e[…) / SS3 (\eO…) arrow: the follow-read waits 0.1 s at most. The landing app's reader
+        # sets the tty itself, and only when the rest of the sequence is not here yet.
+        set -q __tcz_rk_left; or stty min 0 time 1 2>/dev/null
+        __tcz_popup_readbyte 1
+        set -l b2 $__tcz_rk_byte
         set -l b3 ''
         if test "$b2" = 5b; or test "$b2" = 4f       # [ or O
-            dd bs=1 count=1 2>/dev/null | od -An -tx1 | string trim | read b3
+            __tcz_popup_readbyte 1
+            set b3 $__tcz_rk_byte
             # A longer sequence (5~ PgUp, 3~ Delete, 1;5D Ctrl-Left) runs through bytes 20-3f to a final one:
             # read it all HERE, while the tty is still non-blocking, or its tail is the next key. Restoring
             # stty first and then reading would block forever when a byte is absent.
             set -l bn $b3
             while string match -qr '^[23]' -- "$bn"
-                dd bs=1 count=1 2>/dev/null | od -An -tx1 | string trim | read bn
+                __tcz_popup_readbyte 1
+                set bn $__tcz_rk_byte
             end
         end
-        stty min 1 time 0 2>/dev/null
+        set -q __tcz_rk_left; or stty min 1 time 0 2>/dev/null
         if test "$b2" = 5b; or test "$b2" = 4f
             switch "$b3"
                 case 41; echo up; return             # A (up)
@@ -2869,9 +2826,10 @@ function __tcz_popup_emit --description 'Paint a popup frame differentially: emi
     # Collect dirty indices first, THEN emit. Two passes over 52 strings is
     # free, and it means the sync wrapper is never written for a frame with
     # nothing in it.
-    set -l dirty
-    for i in (seq $n)
-        test "$argv[$i]" = "$__tcz_pe_prev[$i]"; or set -a dirty $i
+    set -l dirty; set -l prev $__tcz_pe_prev
+    for row in $argv
+        test "$row" = "$prev[1]"; or set -a dirty (math $n - (count $prev) + 1)
+        set -e prev[1]
     end
     set -g __tcz_pe_prev $argv
     test (count $dirty) -eq 0; and return
@@ -2950,20 +2908,18 @@ function __tcz_popup_frame --description '__tcz_popup_frame <sel> <listw> <prevw
             set -g __tcz_pf_rdims "$prevw $rows"
         end
     end
-    set -l blankL (string repeat -n $listw ' ')
-    set -l r 0
-    while test $r -lt $rows
-        set r (math $r + 1)
-        set -l lseg $blankL
-        set -l li (math $r + $top)
-        test $li -le (count $left); and set lseg $left[$li]
-        set -l line $lseg
-        if test $prevw -gt 0
-            set -l rseg ''
-            test $r -le (count $right); and set rseg $right[$r]
-            set line "$lseg$DIV$rseg"
-        end
-        printf '%s%s\n' "$line" $EL
+    test $rows -gt 0; or return 0
+    # The list's window, filled up with blank lines, then each line joined to the preview's.
+    set left $left[(math $top + 1)..(math $top + $rows)]
+    set -l blank (math $rows - (count $left))
+    test $blank -gt 0; and set -a left (string repeat -N -n $blank -- (string repeat -n $listw ' ')\n)
+    if test $prevw -eq 0
+        printf "%s$EL\n" $left
+        return 0
+    end
+    for lseg in $left
+        printf '%s%s%s%s\n' "$lseg" $DIV "$right[1]" $EL
+        set -e right[1]
     end
 end
 
