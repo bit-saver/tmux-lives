@@ -90,6 +90,13 @@ function __tmux_resurrect_dir --description 'Resolve the resurrect save director
     test -n "$d"; and echo $d; or echo "$HOME/.local/share/tmux/resurrect"
 end
 
+function __tmux_usable_save --argument-names dir --description 'Echo the save in <dir> to restore: last when it holds a pane, else the newest save that does, else nothing'
+    set -l saves $dir/tmux_resurrect_*.txt
+    for save in $dir/last $saves[-1..1]
+        grep -qs '^pane'\t $save; and echo $save; and return
+    end
+end
+
 function __tmux_saved_claude_sessions --argument-names save --description 'Echo saved session names whose pane ran claude (resumable breadcrumbs)'
     test -e "$save"; or return
     # resurrect pane lines are tab-delimited: field 2 = session, field 10 = command.
@@ -161,10 +168,20 @@ function __tmux_restore --description 'First post-reboot login: restore the resu
     set -l holder __tmux_restore_holder_$fish_pid   # pid-suffixed so it can never match a saved session name
     tmux -u new-session -d -s $holder 2>/dev/null
     set -q tmux_resurrect_dir; and tmux set-option -g @resurrect-dir "$tmux_resurrect_dir"
-    if not test -e (__tmux_resurrect_dir)/last
+    set -l dir (__tmux_resurrect_dir)
+    set -l save (__tmux_usable_save $dir)
+    if test -z "$save"
         tmux kill-session -t "$holder" 2>/dev/null
         return
     end
+    set -l from (path basename $save)
+    if not awk 'seen[$0]++ { exit 1 }' $save
+        # Two saves that start in the same second write one file, every line twice. restore.sh would then zoom
+        # a window in and out again and type a program's command twice: give it a copy without the repeats.
+        awk '!seen[$0]++' $save >$dir/tmux-lives-restore; and set from tmux-lives-restore
+    end
+    # restore.sh, and __tmux_dispose_restored after it, read what last names.
+    test $from = last; or ln -sf $from $dir/last
     tmux run-shell ~/.tmux/plugins/tmux-resurrect/scripts/restore.sh
     # wait until restore finishes creating real sessions (up to ~5s)
     for i in (seq 50)
