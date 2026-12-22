@@ -431,7 +431,7 @@ function __tcp_drawn --description 'draw the recorded screens at the test'"'"'s 
     end
     functions -e tmux; set -e __tcp_fill __tcp_mix __tcp_short __tcz_pd_top __tcz_lp_key
 end
-t "drawn: the recorded screens, byte for byte" "3175503368 47555" (__tcp_drawn | cksum | string join ' ')
+t "drawn: the recorded screens, byte for byte" "1252242305 47547" (__tcp_drawn | cksum | string join ' ')
 # A paint starts no process of its own: seq is the one it used to.
 set -g __tcp_seqs 0
 function seq; set -g __tcp_seqs (math $__tcp_seqs + 1); command seq $argv; end
@@ -695,8 +695,8 @@ for c in 'landing 79' 'landing 78' 'switch 92' 'switch 91'
     __tcz_landing_paint 0 30 $cm[2] 0 $cm[1] '' -- $BM > /dev/null
     set -a lgw (vis $__tcz_pe_prev[2])
 end
-t "paint: the landing legend, ⇥␣ search after ⏎ open, fits 79 columns" " LANDING  ↑↓ move   ⏎ open    ⇥␣ search n new     r resume  x kill    d detach" "$lgw[1]"
-t "paint: the switcher's legend fits 92 columns; one column less cuts the last word of either" " SWITCHING  ↑↓ move   ⏎ open    ⇥␣ search n new     r resume  x kill    d detach  esc close|d deta…|esc clo…" "$lgw[3]|$(string match -r 'd deta…$' -- $lgw[2])|$(string match -r 'esc clo…$' -- $lgw[4])"
+t "paint: the landing legend, ␣ search after ⏎ open, fits 79 columns" " LANDING  ↑↓ move   ⏎ open    ␣ search  n new     r resume  x kill    d detach" "$lgw[1]"
+t "paint: the switcher's legend fits 92 columns; one column less cuts the last word of either" " SWITCHING  ↑↓ move   ⏎ open    ␣ search  n new     r resume  x kill    d detach  esc close|d deta…|esc clo…" "$lgw[3]|$(string match -r 'd deta…$' -- $lgw[2])|$(string match -r 'esc clo…$' -- $lgw[4])"
 # The launch key, with an app set (setup launch; the option as a refresh reads it, in the per-pass memo).
 set -l lgl; set -l lglrc
 for c in 'landing 89 cli --fast' 'landing 88 cli' 'switch 102 ~/bin/my.app x' 'switch 101 my.app' 'landing 89 neurotto-cli' 'landing 89'
@@ -706,9 +706,9 @@ for c in 'landing 89 cli --fast' 'landing 88 cli' 'switch 102 ~/bin/my.app x' 's
     __tcz_landing_paint 0 30 $cm[2] 0 $cm[1] '' -- $BM > /dev/null
     set -a lgl (vis $__tcz_pe_prev[2])
 end
-t "paint: with an app set the legend shows its key after the search, and fits 89 columns" " LANDING  ↑↓ move   ⏎ open    ⇥␣ search ` cli     n new     r resume  x kill    d detach|d deta…" "$lgl[1]|$(string match -r 'd deta…$' -- $lgl[2])"
-t "paint: ... the switcher's 102; a command's folder is left out and its dot is _, as in its session's name" " SWITCHING  ↑↓ move   ⏎ open    ⇥␣ search ` my_app  n new     r resume  x kill    d detach  esc close|esc clo…" "$lgl[3]|$(string match -r 'esc clo…$' -- $lgl[4])"
-t "paint: ... a name over 7 columns is cut, its gap kept; with none set there is no launch key" "⇥␣ search ` neurot… n new|⇥␣ search n new" "$(string match -r '⇥.*new' -- $lgl[5])|$(string match -r '⇥.*new' -- $lgl[6])"
+t "paint: with an app set the legend shows its key after the search, and fits 89 columns" " LANDING  ↑↓ move   ⏎ open    ␣ search  ` cli     n new     r resume  x kill    d detach|d deta…" "$lgl[1]|$(string match -r 'd deta…$' -- $lgl[2])"
+t "paint: ... the switcher's 102; a command's folder is left out and its dot is _, as in its session's name" " SWITCHING  ↑↓ move   ⏎ open    ␣ search  ` my_app  n new     r resume  x kill    d detach  esc close|esc clo…" "$lgl[3]|$(string match -r 'esc clo…$' -- $lgl[4])"
+t "paint: ... a name over 7 columns is cut, its gap kept; with none set there is no launch key" "␣ search  ` neurot… n new|␣ search  n new" "$(string match -r '␣.*new' -- $lgl[5])|$(string match -r '␣.*new' -- $lgl[6])"
 # A page already open shows a setting made meanwhile on its next refresh.
 set -g __tcz_tmux_g_launch cli
 for i in 1 2; __tcz_landing_paint 0 30 89 0 landing '' -- $BM > /dev/null; set -a lglrc $status; end

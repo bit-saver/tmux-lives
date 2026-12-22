@@ -23,8 +23,8 @@ set -g __tcz_landing_groups projects workspace work other
 set -g __tcz_landing_fold_categories older inactive
 # The row categories with no session behind them: an idle project's group, or a row that folds projects away.
 set -g __tcz_landing_idle_categories $__tcz_landing_groups $__tcz_landing_fold_categories
-# The keys that open the chooser's search.
-set -g __tcz_landing_find_keys tab space
+# The key that opens the chooser's search.
+set -g __tcz_landing_find_key space
 # The chooser's search text stops at this many characters; the rest of a paste is drained.
 set -g __tcz_landing_find_max 40
 # The landing frame's glyphs: the header line, its junction over the divider, the divider and the top line, drawn in
@@ -2000,7 +2000,7 @@ function __tcz_landing_paint --description '__tcz_landing_paint <sel> <rows> <co
     contains -- "$f[2]" $__tcz_landing_idle_categories; and set xdo hide
     set -l app (__tcz_launch_name "$launch")
     test -n "$app"; and set app '`' (__tcz_popup_truncate $app 7)          # a cell is 10 wide, its gap included
-    set -l keys '↑↓' move '⏎' open '⇥␣' search $app n new r resume x $xdo d detach
+    set -l keys '↑↓' move '⏎' open '␣' search $app n new r resume x $xdo d detach
     if test "$mode" = switch
         set mc 37; set badge SWITCHING
         set -a keys esc close
@@ -2319,10 +2319,10 @@ function __tcz_landing --argument-names mode client --description 'the landing a
                 set pending (__tcz_popup_readkey $rkmode 0)
                 contains -- $pending up down pgup pgdn timeout; and set pending ''
             end
-        else if not contains -- $tok timeout quiet $__tcz_landing_find_keys
+        else if not contains -- $tok timeout quiet $__tcz_landing_find_key
             # A key acts only alone. More input already pending means typed-ahead or pasted text (ShellFish
-            # types `cd "<dir>"` + Enter into every new tab): drain it all, act on none. Not the search keys:
-            # they only open the search, and what is queued behind them is its text.
+            # types `cd "<dir>"` + Enter into every new tab): drain it all, act on none. Not the search key:
+            # it only opens the search, and what is queued behind it is its text.
             set -l k2 (__tcz_popup_readkey timeout 0)
             if test "$tok $k2" = 'enter enter'
                 # CR LF is one Return, not a burst. The tty turns a CR into an LF, so it reads as two Enters.
@@ -2351,7 +2351,7 @@ function __tcz_landing --argument-names mode client --description 'the landing a
                 contains -- $tok enter r n d kill launch; and set settle 0
             end
         end
-        contains -- $tok up down pgup pgdn $__tcz_landing_find_keys; and set hold 1
+        contains -- $tok up down pgup pgdn $__tcz_landing_find_key; and set hold 1
         set -l n (count $model)
         set -l row (string split \t -- $model[(math $sel + 1)])
         if test "$tok" = kill
@@ -2389,7 +2389,7 @@ function __tcz_landing --argument-names mode client --description 'the landing a
                 set sel (math "max(0, $sel - max(1, $rows - 4))")
             case pgdn
                 test $n -gt 0; and set sel (math "min($n - 1, $sel + max(1, $rows - 4))")
-            case $__tcz_landing_find_keys
+            case $__tcz_landing_find_key
                 # The search: every project is listed while it is open.
                 set settle 0
                 set back $model; set backsel $sel; set backdepth $depth
@@ -2834,7 +2834,7 @@ function __tcz_popup_readkey --argument-names mode wait --description 'read one 
         case 7a; echo z; return                      # z (theme-picker: shake)
         case 63; echo c; return                      # c (theme-picker: retired — unused, harmless no-op)
         case 6e; echo n; return                      # n (landing: a new shell; no case in the other pickers)
-        case 09; echo tab; return                    # TAB (landing: search; theme-picker: switch lists)
+        case 09; echo tab; return                    # TAB (theme-picker: switch lists)
         case 20; echo space; return                  # Space (landing: search)
         case 60; echo launch; return                 # backtick (landing: the app named with setup launch)
         case 71; echo cancel; return                # q

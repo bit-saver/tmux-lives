@@ -548,11 +548,11 @@ per-tab `_landing-N` chooser (`general`, then `claude`: live sessions, then one 
 - **Input** — a key acts only alone: with more already pending it is typed-ahead or pasted text (ShellFish
   types `cd "<dir>"`⏎ into each new tab), drained to a 0.3 s gap unless a held move; CR LF is one ⏎. In a
   landing's first second (`settle`) a lone key waits 0.3 s, then acts; text without its ⏎ owes one, and an ⏎
-  typed before the first paint is dropped. Tab and Space (search) bypass all of it.
+  typed before the first paint is dropped. Space (search) bypasses all of it.
 - **Launch** (backtick) — `setup launch <command>` → `@tmux_lives_launch`; `__tcz_landing_launch` switches to the
   session named like its first word, first running the command outside tmux with no terminal (10 s at most). ⚠ It
   reaches the DEFAULT socket: a test or probe of it sets `TMUX_TMPDIR`.
-- **Search** (Tab or Space, until he keeps one) — open = `__tcz_lp_find` is set; `__tcz_popup_readkey text` returns `+<char>`/`back`;
+- **Search** (Space) — open = `__tcz_lp_find` is set; `__tcz_popup_readkey text` returns `+<char>`/`back`;
   `__tcz_landing_find` ranks the rows, `__tcz_lp_hits` are the matches (bold teal, redrawn over the memo, never
   rebuilt); the list is `--all` while it lasts, and Esc restores pointer and fold.
 
@@ -565,12 +565,12 @@ per-tab `_landing-N` chooser (`general`, then `claude`: live sessions, then one 
 
 ---
 
-## Current state — 2026-12-20
+## Current state — 2026-12-22
 
-Live on both: everything through `ab07eb5` (macwork by his word). Merged 12-20, awaiting `fisher update`: the
-restore that survives a broken `last`, and arrow taps at 8 ms. Rocket restarts Sundays 03:30. **Open:** which
-search key he keeps; whether opening a session restored after a restart continues its Claude. **Next:** the workspace-TUI sidebar (`[[landing-session]]`). ⛔ Vault on
-hold since 12-08: the landing spec's vault copy is pending.
+Live on both (checksums compared 12-22): everything through `ab6e774`. Merged 12-22, awaiting `fisher update`:
+Space alone opens the search. Rocket restarts Sundays 03:30. **Next:** a Mac command that starts a session in the cwd and
+runs `cldc` in it; then the workspace-TUI sidebar (`[[landing-session]]`). ⛔ Vault on hold since 12-08: the landing
+spec's vault copy is pending.
 
 **Autostart needs a terminal and skips VS Code** (`__tmux_should_autostart`; why: `[[landing-session]]`).
 

@@ -12349,7 +12349,7 @@ t "typeahead: CR LF is one Enter: the tab moves to the selected row and its land
 for p in $typids; kill $p 2>/dev/null; end
 cleanup
 
-# --- search: Tab or Space, then the text; the pointer goes to the closest match ---
+# --- search: Space, then the text; the pointer goes to the closest match ---
 function __tcg_finds --argument-names session want --description 'poll (≤ 3 s) until =<session> shows <want>: "<search text and count>|<the name under the pointer>", - for no search open; print what it shows'
     set -l got
     for i in (seq 30)
@@ -12375,21 +12375,19 @@ function __tcg_findroom --argument-names fifo --description 'a keyboard room (__
 end
 set -g __tcg_fdir /tmp/tcz-find-$fish_pid
 
-# In the first second either key opens the search at once: text 0.15 s behind it would make any other key a burst.
-for key in Tab Space
-    __tcg_findroom $tyk
-    set -l fipids (jobs -p)
-    set -l fi (__tcz_landing_new (__tcg_client_on s1))
-    __tcg_screen_has "=$fi:" '*d detach*' 80 >/dev/null
-    sleep 0.2
-    __tcg_type $tyk (test $key = Tab; and echo '\t'; or echo ' '); sleep 0.15; __tcg_type $tyk ze
-    set -l fi1 (__tcg_finds $fi 'ze 1 of 1|zeta')
-    __tcg_type $tyk '\r'
-    set -l fi1w (__tcg_left $fi 30)
-    t "search: $key at +0.2 s, then ze, puts the pointer on zeta; Return opens it" "ze 1 of 1|zeta zeta 0" "$fi1 $fi1w"
-    for p in $fipids; kill $p 2>/dev/null; end
-    cleanup
-end
+# In the first second Space opens the search at once: text 0.15 s behind it would make any other key a burst.
+__tcg_findroom $tyk
+set -l fipids (jobs -p)
+set -l fi (__tcz_landing_new (__tcg_client_on s1))
+__tcg_screen_has "=$fi:" '*d detach*' 80 >/dev/null
+sleep 0.2
+__tcg_type $tyk ' '; sleep 0.15; __tcg_type $tyk ze
+set -l fi1 (__tcg_finds $fi 'ze 1 of 1|zeta')
+__tcg_type $tyk '\r'
+set -l fi1w (__tcg_left $fi 30)
+t "search: Space at +0.2 s, then ze, puts the pointer on zeta; Return opens it" "ze 1 of 1|zeta zeta 0" "$fi1 $fi1w"
+for p in $fipids; kill $p 2>/dev/null; end
+cleanup
 
 # ShellFish's line still opens nothing. Then the search in one burst: nothing is lost, and its Return counts.
 __tcg_findroom $tyk
@@ -12426,13 +12424,13 @@ set -l fipids (jobs -p)
 set -l fi (__tcz_landing_new (__tcg_client_on s1))
 __tcg_screen_has "=$fi:" '*d detach*' 80 >/dev/null
 __tcg_type $tyk 'cd x'; sleep 0.6
-__tcg_type $tyk '\t'
+__tcg_type $tyk ' '
 set -l fi1 (__tcg_finds $fi 'open|s1')
 __tcg_type $tyk '\e'
 set -l fi2 (__tcg_finds $fi '-|s1')
 __tcg_type $tyk '\r'
 set -l fi2w (__tcg_left $fi 30)
-t "search: text without its Return in the first second, then Tab, Esc and a lone Return: the selected row opens" "open|s1 -|s1 s1 0" "$fi1 $fi2 $fi2w"
+t "search: text without its Return in the first second, then Space, Esc and a lone Return: the selected row opens" "open|s1 -|s1 s1 0" "$fi1 $fi2 $fi2w"
 for p in $fipids; kill $p 2>/dev/null; end
 cleanup
 
@@ -12445,7 +12443,7 @@ __tcg_ready "=$fi:" '*▸ inactive (2)*'
 __tcg_type $tyk j; sleep 0.4
 __tcg_type $tyk j; sleep 0.4
 set -l fistart (__tcg_finds $fi '')
-__tcg_type $tyk '\t'
+__tcg_type $tyk ' '
 set -l fi0 (__tcg_finds $fi (string replace -- - open "$fistart"))
 __tcg_type $tyk qu
 set -l fi1 (__tcg_finds $fi 'qu 1 of 2|quokka · 1h')
@@ -12462,7 +12460,7 @@ t "search: opening it leaves the pointer where it was, Esc puts it back there (t
 # - the pointer started on the folded row, which is not listed while the search is open
 __tcg_type $tyk '\e[6~'
 set -l fi5 (__tcg_finds $fi '-|▸ inactive (2)')
-__tcg_type $tyk '\tapex'
+__tcg_type $tyk ' apex'
 set -l fi6 (__tcg_finds $fi 'apex 1 of 1|apex')
 __tcg_type $tyk '\e'
 set -l fi7 (__tcg_finds $fi '-|▸ inactive (2)')
@@ -12489,8 +12487,9 @@ __tcg_type $tyk '\e'
 set -l fi7 (__tcg_finds $fi '-|▸ inactive (2)')
 set -l fit1 (math (__tcz_now_ms) - $fit0)
 t "search: of 200 pasted characters 40 are kept, no match still on screen; Esc acts within a second" "40 -|▸ inactive (2) 1" "$(string length -- "$fipaste") $fi7 $(test $fit1 -lt 1000; and echo 1; or echo 0)"
-# - a Space with no text before it is none, held or after the text is taken back; a later one is text. s is no key.
+# - a Space with no text before it is none, held or after the text is taken back; a later one is text. s and Tab are no keys.
 __tcg_type $tyk s; sleep 0.5
+__tcg_type $tyk '\t'; sleep 0.5
 set -l fi1 (__tcg_finds $fi '-|▸ inactive (2)')
 __tcg_type $tyk ' '; sleep 0.15; __tcg_type $tyk ' '; sleep 0.3; __tcg_type $tyk ' ze'
 set -l fi2 (__tcg_finds $fi 'ze 1 of 1|zeta')
@@ -12498,11 +12497,11 @@ __tcg_type $tyk ' e'
 set -l fi3 (__tcg_finds $fi 'ze e no match|zeta')
 __tcg_type $tyk '\x7f\x7f\x7f\x7f'; sleep 0.4; __tcg_type $tyk ' '; sleep 0.3; __tcg_type $tyk ap
 set -l fi4 (__tcg_finds $fi 'ap 1 of 1|apex')
-t "search: s opens none; Space three times, then ze, searches ze; a Space inside the text is text, one after it is taken back is not" "-|▸ inactive (2), ze 1 of 1|zeta, ze e no match|zeta, ap 1 of 1|apex" "$fi1, $fi2, $fi3, $fi4"
+t "search: s and Tab open none; Space three times, then ze, searches ze; a Space inside the text is text, one after it is taken back is not" "-|▸ inactive (2), ze 1 of 1|zeta, ze e no match|zeta, ap 1 of 1|apex" "$fi1, $fi2, $fi3, $fi4"
 __tcg_type $tyk '\e'
 __tcg_finds $fi '-|▸ inactive (2)' >/dev/null
 # - arrows go from match to match and wrap (apex, zeta: the s rows lie between or beside them)
-__tcg_type $tyk '\te'
+__tcg_type $tyk ' e'
 set -l fi1 (__tcg_finds $fi 'e 1 of 2|apex')
 __tcg_type $tyk '\e[B'
 set -l fi2 (__tcg_finds $fi 'e 2 of 2|zeta')
@@ -12543,18 +12542,18 @@ __tcg_type $tyk '\e[A'
 __tcg_finds $fi '-|▸ inactive (2)' >/dev/null
 __tcg_type $tyk '\e[A'
 set -l fi1 (__tcg_finds $fi '-|zeta')
-__tcg_type $tyk '\tapex'
+__tcg_type $tyk ' apex'
 set -l fi2 (__tcg_finds $fi 'apex 1 of 1|apex')
 command tmux -L $sock kill-session -t =s3
 __tcg_type $tyk '\e'; sleep 0.8
 set -l fi3 (__tcg_finds $fi '-|zeta')
 t "search: a session above the starting row goes during the search: Esc still returns to that row" "-|zeta, apex 1 of 1|apex, -|zeta" "$fi1, $fi2, $fi3"
 # - Enter on a match that has just gone: nothing opens, and the search is over
-__tcg_type $tyk '\tze'
+__tcg_type $tyk ' ze'
 set -l fi4 (__tcg_finds $fi 'ze 1 of 1|zeta')
 command tmux -L $sock kill-session -t =zeta
 __tcg_type $tyk '\r'
-set -l filg (__tcg_screen_has "=$fi:" '*⇥␣ search*d detach*' 30; and echo 1; or echo 0)
+set -l filg (__tcg_screen_has "=$fi:" '*␣ search*d detach*' 30; and echo 1; or echo 0)
 set -l fi5w (__tcg_where $fi)
 t "search: Enter on a session that has just gone brings the legend back, the tab where it was" "ze 1 of 1|zeta 1 $fi 1" "$fi4 $filg $fi5w"
 for p in $fipids; kill $p 2>/dev/null; end
@@ -12567,13 +12566,13 @@ set -l fipids (jobs -p)
 set -l fic $__tcg_swc
 __tcg_swstart $lcat
 __tcg_screen_has "=sw:" "*$__tcz_landing_frame_glyphs[5] a *[current]*" 80 >/dev/null
-command tmux -L $sock send-keys -t "=sw:" Tab b
+command tmux -L $sock send-keys -t "=sw:" Space b
 set -l fi1 (__tcg_finds sw 'b 1 of 1|b')
 command tmux -L $sock send-keys -t "=sw:" Escape
 set -l fi2 (__tcg_finds sw '-|a')
 command tmux -L $sock send-keys -t "=sw:" Escape
 set -l figone (__tcg_swgone)
-t "search: in the switcher Tab opens it, Esc ends the search, the pointer back on the current session; a second Esc closes it" "b 1 of 1|b, -|a, 1 a" "$fi1, $fi2, $figone $(__tcg_on $fic)"
+t "search: in the switcher Space opens it, Esc ends the search, the pointer back on the current session; a second Esc closes it" "b 1 of 1|b, -|a, 1 a" "$fi1, $fi2, $figone $(__tcg_on $fic)"
 __tcg_swstart $lcat
 __tcg_screen_has "=sw:" "*$__tcz_landing_frame_glyphs[5] a *[current]*" 80 >/dev/null
 command tmux -L $sock send-keys -t "=sw:" Space b Enter
@@ -12628,7 +12627,7 @@ __tcg_lnroom $tyk 'mycli slow "two words"'
 set -l lnpids (jobs -p)
 set -l lnc (__tcg_client_on a)
 set -l ln (__tcz_landing_new $lnc)
-__tcg_ready "=$ln:" '*⇥␣ search ` mycli*'
+__tcg_ready "=$ln:" '*␣ search  ` mycli*'
 set -l lnk (string match -q '*` mycli   n new*' -- (__tcg_lnrow2 "=$ln:" '*' 1); and echo 1; or echo 0)
 __tcg_type $tyk '`'
 set -l ln1 (__tcg_lnrow2 "=$ln:" '*starting*' 10)
@@ -12636,20 +12635,20 @@ set -l ln1w (__tcg_left $ln 40)
 set -l ln1r (cat $__tcg_lnrec 2>/dev/null)
 t "launch: backtick with no such session shows starting mycli …, runs the command once through the user's fish, outside tmux and with no terminal, and takes the tab to its session; the landing goes" "1|  starting mycli …|mycli 0|1|$lnran <slow> <two words>" "$lnk|$ln1|$ln1w|$(count $ln1r)|$ln1r"
 set -l ln2 (__tcz_landing_new $lnc)
-__tcg_ready "=$ln2:" '*⇥␣ search*'
+__tcg_ready "=$ln2:" '*␣ search*'
 __tcg_type $tyk '`'
 set -l ln2w (__tcg_left $ln2 30)
 t "launch: with the session there the key takes the tab to it and runs nothing" "mycli 0|1" "$ln2w|$(count (cat $__tcg_lnrec 2>/dev/null))"
 # The setting is read when the key is pressed, and by each refresh for the legend. A path: the folder is no part of the
 # session's name, and tmux makes its dot a _.
 set -l ln3 (__tcz_landing_new $lnc)
-__tcg_ready "=$ln3:" '*⇥␣ search*'
+__tcg_ready "=$ln3:" '*␣ search*'
 command tmux -L $sock set -g @tmux_lives_launch "$__tcg_lnd/my.app 1"
 set -l ln3k (__tcg_lnrow2 "=$ln3:" '*` my_app *' 45)
 command tmux -L $sock set -g @tmux_lives_launch "$__tcg_lnd/my.app 2"
 __tcg_type $tyk '`'
 set -l ln3w (__tcg_left $ln3 30)
-t "launch: a setting changed under an open page shows in its legend and is the one that runs; a command with a path and a dot goes to the session tmux made of it" "1|my_app 0|2|$lnran <2>" "$(string match -q '*⇥␣ search ` my_app*' -- $ln3k; and echo 1; or echo 0)|$ln3w|$(count (cat $__tcg_lnrec 2>/dev/null))|$(tail -n 1 $__tcg_lnrec 2>/dev/null)"
+t "launch: a setting changed under an open page shows in its legend and is the one that runs; a command with a path and a dot goes to the session tmux made of it" "1|my_app 0|2|$lnran <2>" "$(string match -q '*␣ search  ` my_app*' -- $ln3k; and echo 1; or echo 0)|$ln3w|$(count (cat $__tcg_lnrec 2>/dev/null))|$(tail -n 1 $__tcg_lnrec 2>/dev/null)"
 for p in $lnpids; kill $p 2>/dev/null; end
 cleanup
 
@@ -12657,7 +12656,7 @@ cleanup
 __tcg_lnroom $tyk 'mycli none 1'
 set -l lnpids (jobs -p)
 set -l ln (__tcz_landing_new (__tcg_client_on a))
-__tcg_ready "=$ln:" '*⇥␣ search*'
+__tcg_ready "=$ln:" '*␣ search*'
 __tcg_type $tyk '`'; sleep 0.5
 __tcg_type $tyk d
 set -l ln1 (__tcg_lnrow2 "=$ln:" '*could not*' 30)
@@ -12665,11 +12664,11 @@ sleep 0.5
 set -l ln1w (__tcg_where $ln)
 set -l ln1b (__tcg_lnrow2 "=$ln:" '*could not*' 1)
 __tcg_type $tyk j
-set -l ln1c (__tcg_lnrow2 "=$ln:" '*⇥␣ search*' 10)
+set -l ln1c (__tcg_lnrow2 "=$ln:" '*␣ search*' 10)
 t "launch: a command that makes no session leaves the tab where it was, with a notice until the next key; a d typed while it ran does nothing" "  could not start mycli|$ln 1|  could not start mycli|1|1" "$ln1|$ln1w|$ln1b|$(string match -q '*LANDING*' -- $ln1c; and echo 1; or echo 0)|$(count (cat $__tcg_lnrec 2>/dev/null))"
 # One that never ends is ended, with what it started, when its time is up. The seam: 1 s for 10.
 command tmux -L $sock set -g @tmux_lives_launch 'mycli hang' \; set-environment -g tmux_lives_launch_wait 1 \; respawn-pane -k -t "=$ln:"
-__tcg_ready "=$ln:" '*⇥␣ search*'
+__tcg_ready "=$ln:" '*␣ search*'
 __tcg_type $tyk '`'
 set -l ln2r (__tcg_lnrow2 "=$ln:" '*starting*' 10)
 set -l ln2p (ps -A -ww -o args= | string match -r "^sleep 600\\.$fish_pid|$__tcg_lnd/mycli hang" | count)
@@ -12693,7 +12692,7 @@ set -l lnc (__tcg_client_on a)
 set -l ln (__tcz_landing_new $lnc)
 sleep 30 | env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =$ln" /dev/null >/dev/null 2>&1 &
 set -l lnpids (jobs -p)
-__tcg_ready "=$ln:" '*⇥␣ search*'
+__tcg_ready "=$ln:" '*␣ search*'
 __tcg_type $tyk '`'; sleep 0.5
 __tcg_type $tyk d
 set -l ln1 (__tcg_swat $lnc mycli)
@@ -12709,7 +12708,7 @@ for typ in alone pasted unset
     __tcg_lnroom $tyk (test $typ = unset; and echo ''; or echo mycli)
     set -l lnpids (jobs -p)
     set -l ln (__tcz_landing_new (__tcg_client_on a))
-    __tcg_screen_has "=$ln:" '*⇥␣ search*' 80 >/dev/null
+    __tcg_screen_has "=$ln:" '*␣ search*' 80 >/dev/null
     sleep 0.1
     switch $typ
         case alone
@@ -12728,7 +12727,7 @@ for typ in alone pasted unset
             __tcg_type $tyk '`'; sleep 1
             set -l ln1b (__tcg_where $ln)
             set -l ln1k (__tcg_lnrow2 "=$ln:" '*' 1)
-            t "launch: with no app set backtick does nothing, in the first second (which it does not end) and after it, and the legend names none" "$ln 1|$ln 1|1|0|3" "$ln1|$ln1b|$(string match -q '*⇥␣ search n new*' -- $ln1k; and echo 1; or echo 0)|$(count (cat $__tcg_lnrec 2>/dev/null))|$(command tmux -L $sock list-sessions | count)"
+            t "launch: with no app set backtick does nothing, in the first second (which it does not end) and after it, and the legend names none" "$ln 1|$ln 1|1|0|3" "$ln1|$ln1b|$(string match -q '*␣ search  n new*' -- $ln1k; and echo 1; or echo 0)|$(count (cat $__tcg_lnrec 2>/dev/null))|$(command tmux -L $sock list-sessions | count)"
     end
     for p in $lnpids; kill $p 2>/dev/null; end
     cleanup
