@@ -161,11 +161,13 @@ Asked for on 2026-12-22, for the Mac, whose terminals do not start in tmux: a co
 
 **The command.** `tmux-lives claude`, run in any folder, inside tmux or outside it:
 
-- A session has Claude running in that folder: go to it. A second `--continue` there would open the same conversation twice, and the user runs one Claude per folder.
+- A session has Claude running in that folder: the tab goes to Claude's own window and pane there. A session has one current window, so another tab on that session follows. A second `--continue` there would open the same conversation twice, and the user runs one Claude per folder.
 - None has: a new session is born in the folder, the continue command is typed into its shell, and the tab goes there. A prompt of the command's own (the Mac's keychain) shows like anything typed by hand, and the shell stays when Claude exits. With no conversation in the folder Claude says so, at that shell.
 - "In that folder" is the exact folder, symlinks resolved, and not the project: Claude keys conversations by folder, so one running in a subfolder or a worktree is another conversation.
-- Outside tmux it starts the server first when none runs, with the restore, and attaches with `exec`, as `new` and `attach` do. Inside, it switches the client. Other clients on the session are left alone.
+- Outside tmux it starts the server first when none runs, with the restore, and attaches with `exec`, as `new` and `attach` do. Inside, it switches the client. No other client on the session is detached.
 - A session that Claude has exited (`[exited]`) is not reused: something else may be typed at its prompt.
+
+A second `tmux-lives claude` typed before the first one's Claude is up (the Mac's keychain prompt still open) finds none running and starts another session.
 
 **The setting.** `tmux-lives setup continue <command>`; no argument shows it, `off` goes back to `claude --continue`. It is kept as the launch command is (universal `tmux_lives_continue`, `@tmux_lives_continue` in the fragment). It is typed into the new session's shell, so it can be one of the user's own functions. It applies to `tmux-lives claude`, to Enter on a project row in the chooser and the switcher, and to the preview that names what Enter does. `r` still runs `claude --resume`.
 

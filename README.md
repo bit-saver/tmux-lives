@@ -80,7 +80,7 @@ The command can be a script or one of your fish functions, with arguments (quote
 
 ### Continuing Claude
 
-`tmux-lives claude`, run in a project's folder, takes you to the Claude of that folder, inside tmux or outside it. If a session already has Claude running in exactly that folder, your tab goes there; otherwise a new session starts in the folder, `claude --continue` is typed into its shell, and your tab goes to it. The shell stays when Claude exits.
+`tmux-lives claude`, run in a project's folder, takes you to the Claude of that folder, inside tmux or outside it. If a session already has Claude running in exactly that folder, your tab goes to the window and pane it runs in; otherwise a new session starts in the folder, `claude --continue` is typed into its shell, and your tab goes to it. The shell stays when Claude exits.
 
 If you continue Claude with a command of your own, name it once and tmux-lives uses it everywhere it continues Claude: here, and for `⏎` on a project on the landing page and in the switcher, whose preview shows it (`r` still runs `claude --resume`):
 

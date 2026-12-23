@@ -346,14 +346,15 @@ function __tmux_lives_new --description 'Create a new categorized session in the
     end
 end
 
-function __tmux_lives_claude --description 'Go to the session Claude runs in for this folder, or continue Claude here in a new one. tmux-lives claude'
+function __tmux_lives_claude --description 'Go to the pane Claude runs in for this folder, or continue Claude here in a new session. tmux-lives claude'
     if not command -q tmux
         echo "tmux not installed" >&2
         return 1
     end
     set -q TMUX; or __tmux_ensure_server
     set -l id (fish --no-config $tmux_categorize_script claude-session $PWD)
-    if not string match -qr '^\$[0-9]+$' -- "$id"
+    # A pane's id (%N) or a new session's ($N): either is a target, and a pane's brings its window along.
+    if not string match -qr '^[%$][0-9]+$' -- "$id"
         echo "tmux-lives claude: could not create a session" >&2
         return 1
     end

@@ -1657,9 +1657,9 @@ function __tcz_claude_projects --description 'lines "folder\tdate" (epoch second
     printf '%s\n' $rows | sort -t\t -k2,2nr
 end
 
-function __tcz_claude_cwds --description 'lines: "<session id>\t<cwd>" of every pane, across every session, currently running claude (ONE tmux list-panes -a call; the claude test is __tcz_pane_is_claude)'
+function __tcz_claude_cwds --description 'lines: "<pane id>\t<cwd>" of every pane, across every session, currently running claude (ONE tmux list-panes -a call; the claude test is __tcz_pane_is_claude)'
     set -l TAB (printf '\t')
-    set -l fmt (printf '#{pane_current_command}\t#{pane_pid}\t#{session_id}\t#{pane_current_path}')
+    set -l fmt (printf '#{pane_current_command}\t#{pane_pid}\t#{pane_id}\t#{pane_current_path}')
     for row in (tmux list-panes -a -F $fmt 2>/dev/null)
         set -l f (string split -m 2 $TAB -- $row)
         test (count $f) -eq 3; or continue
@@ -1680,12 +1680,12 @@ function __tcz_claude_start --argument-names folder how --description 'start cla
     # Read only now: where no server ran, the new session started one, and that loaded the option.
     set -l cmd (__tcz_continue_cmd)
     test "$how" = resume; and set cmd 'claude --resume'
-    # -l: a command named like a key (dc, home) is text too.
-    tmux send-keys -t $id -l -- "$cmd" \; send-keys -t $id Enter 2>/dev/null
+    # -l: a command named like a key (dc, home) is text too. The \: tmux takes a ; at the end of an argument for its own.
+    tmux send-keys -t $id -l -- (string replace -r ';$' '\\\\;' -- "$cmd") \; send-keys -t $id Enter 2>/dev/null
     echo $id
 end
 
-function __tcz_claude_session --argument-names folder --description 'print the id of the session claude runs in for exactly <folder> (claude keys its conversations by folder), else of a new one that continues it there; nothing (status 1) when neither can be'
+function __tcz_claude_session --argument-names folder --description 'print the id of the pane claude runs in for exactly <folder> (claude keys its conversations by folder), else that of a new session that continues it there; nothing (status 1) when neither can be'
     # tmux reports resolved folders, and starts a session whose folder is missing in another one.
     set folder (path resolve -- "$folder")
     test -d "$folder"; or return 1
@@ -1835,7 +1835,7 @@ function __tcz_landing_model --argument-names self --description '__tcz_landing_
     test $nold -gt 0; and printf 'older\tolder\t0\t%s\t▸ older (%s)\n' $nold $nold
 end
 
-function __tcz_landing_rows --argument-names self --description '__tcz_landing_rows <self> [--open|--all] [-- <discovery rows>]: all that a refresh of the landing app needs, one item a line: the launch and the continue command (empty: none set), the chooser rows (__tcz_landing_model), a --, the discovery rows -- those given, else read now.'
+function __tcz_landing_rows --argument-names self --description '__tcz_landing_rows <self> [--open|--all] [-- <discovery rows>]: all that a refresh of the landing app needs, one item a line: the launch command (empty: none), the one that continues Claude, the chooser rows (__tcz_landing_model), a --, the discovery rows -- those given, else read now.'
     set -l depth
     contains -- "$argv[2]" --open --all; and set depth $argv[2]
     set -l at (contains -i -- -- $argv)
@@ -1846,7 +1846,7 @@ function __tcz_landing_rows --argument-names self --description '__tcz_landing_r
         set disc (__tcz_claude_projects)
     end
     set -l model (__tcz_landing_model "$self" $depth -- $disc)
-    printf '%s\n' "$(__tcz_tmux_global launch)" "$(__tcz_tmux_global continue)" $model -- $disc
+    printf '%s\n' "$(__tcz_tmux_global launch)" "$(__tcz_continue_cmd)" $model -- $disc
 end
 
 function __tcz_landing_refresh --description '__tcz_landing_refresh <self> [--open|--all] [-- <discovery rows>]: run __tcz_landing_rows in a process of its own, in place of one still under way. Its lines are in the file __tcz_lr_file once that exists; with no such file and __tcz_lr_pid gone it failed. End it with __tcz_landing_refresh_end.'
@@ -1940,9 +1940,7 @@ function __tcz_landing_info --argument-names row w h --description 'the preview 
         string match -q -- "$HOME/*" $dir; and set dir "~"(string sub -s (math (string length -- $HOME) + 1) -- $dir)
         set -l age (__tcz_age (math (date +%s) - $f[4]))
         test "$age" = now; or set age "$age ago"
-        set -l cmd (__tcz_tmux_global continue)
-        test -n "$cmd"; or set cmd $__tcz_continue_default
-        set lines '' " $dir" " $MUT""last conversation $age$RST" '' " ⏎ $cmd" ' r claude --resume'
+        set lines '' " $dir" " $MUT""last conversation $age$RST" '' " ⏎ $(__tcz_tmux_global continue)" ' r claude --resume'
     else if test "$f[2]" = older
         set -l noun projects
         test "$f[4]" = 1; and set noun project
@@ -2194,7 +2192,8 @@ function __tcz_landing --argument-names mode client --description 'the landing a
         end
         if set -l cut (contains -i -- -- $got)
             set pass (math "($pass + 1) % 10")
-            # The legend and the preview read these two commands from the per-pass memo.
+            # The legend and the preview read these two commands from the per-pass memo. The second takes the place of the
+            # option's own copy there, which has tmux's escapes.
             set -g __tcz_tmux_g_launch $got[1]
             set -g __tcz_tmux_g_continue $got[2]
             set disc $got[(math $cut + 1)..]

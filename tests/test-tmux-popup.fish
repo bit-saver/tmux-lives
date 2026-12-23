@@ -40,6 +40,8 @@ set -g tmux_categorize_test 1
 source $plugindir/functions/tmux-categorize.fish
 # The legend shows the launch option from the per-pass memo: loaded and empty here, so that no paint asks a real server.
 set -g __tcz_tmux_loaded 1
+# The preview names the command that continues Claude, which a refresh puts there.
+set -g __tcz_tmux_g_continue $__tcz_continue_default
 
 # ---------------------------------------------------------------------
 # __tcz_popup_layout: cols -> "listwidth previewwidth"
@@ -722,7 +724,7 @@ set -l lgcrc
 for i in 1 2; __tcz_landing_paint 3 30 100 0 landing '' -- $BM > /dev/null; set -a lgcrc $status; end
 for r in $__tcz_pe_prev; set -a lgc (string match -r '⏎ cldc' -- (vis "$r")); end
 t "paint: a frame that differs only in the continue command is painted; the same one again is not" "0 1|⏎ claude --continue ⏎ cldc" "$lgcrc|$lgc"
-set -e __tcz_tmux_g_continue
+set -g __tcz_tmux_g_continue $__tcz_continue_default
 # A search takes the legend's place. BM's rows: g1, g2, cp, pi.
 set -g __tcz_pe_prev; set -g __tcz_pe_force 1; set -e __tcz_lp_key
 set -g __tcz_lp_find ''; set -g __tcz_lp_hits
@@ -836,14 +838,14 @@ set -l li1 (__tcz_landing_info (printf '/p/x\tother\t0\t%s\tx · 2h' (math $lino
 set li1 (vis "$li1")
 t "landing_info: project shows its folder" 1 (string match -q '*/p/x*' -- "$li1"; and echo 1; or echo 0)
 t "landing_info: project shows its age" 1 (string match -q '*2h*' -- "$li1"; and echo 1; or echo 0)
-# What Enter types: the command set with setup continue (the option as a refresh reads it, in the per-pass memo).
+# What Enter types: the command that continues Claude, as a refresh puts it in the per-pass memo.
 set -l lic
-for cmd in '' 'cldc --fast'
+for cmd in $__tcz_continue_default 'cldc --fast'
     set -g __tcz_tmux_g_continue $cmd
     set -l lil (__tcz_landing_info (printf '/p/x\tother\t0\t%s\tx · 2h' $linow) 40 8)
     set -a lic (vis "$lil[5]") (vis "$lil[6]")
 end
-set -e __tcz_tmux_g_continue
+set -g __tcz_tmux_g_continue $__tcz_continue_default
 t "landing_info: a project names both keys: Enter types claude --continue, or the command set, and r claude --resume" " ⏎ claude --continue| r claude --resume| ⏎ cldc --fast| r claude --resume" (string join '|' -- $lic)
 set -l li4 (__tcz_landing_info (printf 'older\tolder\t0\t3\tolder (3)') 40 8)
 set li4 (vis "$li4")

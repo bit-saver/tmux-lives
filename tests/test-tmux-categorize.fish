@@ -26,6 +26,8 @@ end
 # can make a wrong target land correctly by luck. Run the whole suite with neither.
 set -e TMUX
 set -e TMUX_PANE
+# What the panes' shells run stays out of the user's fish history.
+set -gx XDG_DATA_HOME $TMUX_LIVES_TEST_UVARS/data
 set -g FAIL 0
 set -g sock test-tcz-$fish_pid
 set -g shimdir /tmp/tcz-shim-$fish_pid
@@ -2766,8 +2768,8 @@ set -g twdir /tmp/tcz-titledir-$fish_pid
 rm -rf $twdir; mkdir -p $twdir/deep
 command tmux -L $tsock -f /dev/null new-session -d -s realsess -c $twdir 2>/dev/null
 # ts1's pane cd's into deep/ right after the session starts. No send-keys: typing
-# into a real interactive shell would land in the operator's actual fish_history
-# (XDG_DATA_HOME isn't covered by the suite's isolation guard, and this exact class
+# into a real interactive shell would land in the operator's actual history (only
+# fish's is redirected, by XDG_DATA_HOME at the top, and this exact class
 # of leak has hit this repo twice already). Baking the cd into the pane's own start
 # command writes no history at all and settles near-instantly.
 command tmux -L $tsock -f /dev/null new-session -d -s ts1 -c $twdir "cd $twdir/deep; exec sleep 60" 2>/dev/null
@@ -10155,8 +10157,8 @@ sleep 0.5
 # silently (no FAIL line); a separate capture line lets only that line abort,
 # so the assertion below still runs and fails visibly against $cwds unset/empty.
 set -l cwds (__tcz_claude_cwds)
-set -l cwdid (command tmux -L $sock display-message -p -t =cwdc: '#{session_id}')
-t "claude_cwds: only the claude pane is reported, its session's id and its cwd" "$cwdid"\t"/tmp/tcz-cwd-claude-$fish_pid" "$cwds"
+set -l cwdid (command tmux -L $sock display-message -p -t =cwdc: '#{pane_id}')
+t "claude_cwds: only the claude pane is reported, its id and its cwd" "$cwdid"\t"/tmp/tcz-cwd-claude-$fish_pid" "$cwds"
 rm -rf /tmp/tcz-cwd-claude-$fish_pid /tmp/tcz-cwd-plain-$fish_pid
 cleanup
 
@@ -10189,11 +10191,12 @@ set -l rec2 (cat $LREC)
 t "start: r sends claude --resume" 1 (string match -q '*send-keys -t $9 -l -- claude --resume ; send-keys -t $9 Enter*' -- $rec2; and echo 1; or echo 0)
 rm -f $LREC
 
-# --- claude-session: the session claude runs in for a folder, else a new one that continues it ---
-# - a shell in the same folder, and claudes in its parent and its subfolder, all sort before the session looked for
+# --- claude-session: the pane claude runs in for a folder, else a new session that continues it ---
+# - a shell in the same folder, and claudes in its parent and its subfolder, all sort before the session looked for,
+#   whose active pane is a shell too
 # - the commands typed are fish functions of the sandbox config: each records its name, arguments and folder
 set -g __tcg_csd (path resolve /tmp)/tcz-cs-$fish_pid
-mkdir -p $__tcg_csd/{p,q}/sub $__tcg_csd/{r,s,u,v} $XDG_CONFIG_HOME/fish/functions
+mkdir -p $__tcg_csd/{p,q}/sub $__tcg_csd/{r,s,u,v,w,x} $XDG_CONFIG_HOME/fish/functions
 ln -s p $__tcg_csd/link
 for fn in claude mycont dc
     echo "function $fn; string join '|' -- $fn \$argv \$PWD >> $__tcg_csd/rec; end" > $XDG_CONFIG_HOME/fish/functions/$fn.fish
@@ -10211,16 +10214,16 @@ command tmux -L $sock new-session -d -s a-shell -c $__tcg_csd/p
 command tmux -L $sock new-session -d -s b-sub -c $__tcg_csd/p/sub "$shimdir/claude --name b"
 command tmux -L $sock new-session -d -s c-parent -c $__tcg_csd "$shimdir/claude --name c"
 command tmux -L $sock new-session -d -s d-qsub -c $__tcg_csd/q/sub "$shimdir/claude --name d"
-command tmux -L $sock new-session -d -s e-here -c $__tcg_csd/p "$shimdir/claude --name e"
+command tmux -L $sock new-session -d -s e-here -c $__tcg_csd/p
+set -l csid (command tmux -L $sock split-window -d -P -F '#{pane_id}' -t =e-here: -c $__tcg_csd/p "$shimdir/claude --name e")
 for i in (seq 50); test (count (__tcz_claude_cwds)) -eq 4; and break; sleep 0.1; end
 command tmux -L $sock set -g default-shell (status fish-path)
-set -l csid (command tmux -L $sock display-message -p -t =e-here: '#{session_id}')
 set -l csn (command tmux -L $sock list-sessions | count)
 set -l cs1 (__tcg_cs $__tcg_csd/p)
 set -l cs2 (__tcg_cs $__tcg_csd/link)
 set -l cs1n (command tmux -L $sock list-sessions | count)
-t "claude-session: the session claude runs in, in exactly that folder, through a symlink too; none is made" "$csid 0|$csid 0|$csn" "$cs1|$cs2|$cs1n"
-# None runs claude there: a new session in the folder, with the command typed into its shell. Its id is the one printed.
+t "claude-session: the pane claude runs in, in exactly that folder, through a symlink too; none is made" "$csid 0|$csid 0|$csn" "$cs1|$cs2|$cs1n"
+# None runs claude there: a new session in the folder, with the command typed into its shell. The session's id is printed.
 set -l csi 0
 for c in 'q|-gu|claude|--continue' 'r|mycont "two words" $HOME|mycont|two words|'$HOME 's||claude|--continue'
     set csi (math $csi + 1)
@@ -10232,16 +10235,30 @@ for c in 'q|-gu|claude|--continue' 'r|mycont "two words" $HOME|mycont|two words|
     end
     set -l got (__tcg_cs $__tcg_csd/$f[1])
     set -l ran (__tcg_cs_rec $csi)
-    set -l born (command tmux -L $sock display-message -p -t "$got[1]" '#{session_path} #{session_attached}' 2>/dev/null)
-    t "claude-session: with none in the folder ($f[1]), one is born there and runs the command set, or claude --continue" "0 $__tcg_csd/$f[1] 0 $f[3]|$__tcg_csd/$f[1] $(math $csn + $csi)" "$got[2] $born $ran $(command tmux -L $sock list-sessions | count)"
+    set -l born (command tmux -L $sock display-message -p -t "$got[1]" '#{session_id} #{session_path}' 2>/dev/null)
+    t "claude-session: with none in the folder ($f[1]), one is born there and runs the command set, or claude --continue" "0 $got[1] $__tcg_csd/$f[1] $f[3]|$__tcg_csd/$f[1] $(math $csn + $csi)" "$got[2] $born $ran $(command tmux -L $sock list-sessions | count)"
 end
 # resume is no part of the setting, and a folder that is not there makes no session (tmux would start it in another).
 command tmux -L $sock set -g @tmux_lives_continue mycont
 __tcz_claude_start $__tcg_csd/u resume >/dev/null
 set -l csr (__tcg_cs_rec 4)
 t "claude start: resume runs claude --resume whatever is set" "claude|--resume|$__tcg_csd/u" "$csr"
+# tmux takes a ; at the end of an argument for its own. The setting comes from a file, as the fragment writes it.
+set -l csshow
+for c in 'w mycont;' 'x mycont a \\;'
+    set -l f (string split -m 1 ' ' -- $c)
+    printf "set -g @tmux_lives_continue '%s'\n" $f[2] > $__tcg_csd/conf
+    command tmux -L $sock source-file $__tcg_csd/conf
+    set -l got (__tcg_cs $__tcg_csd/$f[1])
+    set csi (math $csi + 1)
+    __tcg_cs_rec (math $csi + 1) >/dev/null
+    # The last match: the terminal echoes what is typed before the shell is up, then the prompt shows it.
+    set -l line (command tmux -L $sock capture-pane -p -t "$got[1]" | string match -rg '(mycont.*?) *$')
+    set -a csshow "$line[-1]"
+end
+t "claude-session: a ; that ends the command is typed too" 'mycont;|mycont a \\;' (string join '|' -- $csshow)
 set -l cs3 (__tcg_cs $__tcg_csd/none; __tcg_cs '')
-t "claude-session: a folder that does not exist, or none given, prints nothing, fails and makes no session" "1 1 $(math $csn + 4)" "$cs3 $(command tmux -L $sock list-sessions | count)"
+t "claude-session: a folder that does not exist, or none given, prints nothing, fails and makes no session" "1 1 $(math $csn + 6)" "$cs3 $(command tmux -L $sock list-sessions | count)"
 # No server: the new session starts one, whose config sets the option. The command is a key's name too, and is typed.
 cleanup
 for i in (seq 50); command tmux -L $sock list-sessions >/dev/null 2>&1; or break; end
@@ -10249,8 +10266,11 @@ printf '%s\n' "set -g default-shell $(status fish-path)" 'set -g @tmux_lives_con
 function tmux; command tmux -f $__tcg_csd/conf $argv; end
 __tcz_claude_session $__tcg_csd/v >/dev/null
 functions -e tmux
-set -l csv (__tcg_cs_rec 5)
+set -l csv (__tcg_cs_rec 7)
 t "claude-session: where no server ran, the command is the one its config sets; a key's name is typed, not pressed" "dc|$__tcg_csd/v" "$csv"
+set -l cshist 0
+for i in (seq 50); grep -qs mycont $XDG_DATA_HOME/fish/fish_history; and set cshist 1; and break; sleep 0.1; end
+t "isolation: what the panes' fish runs is kept in this run's own history" 1 $cshist
 # With nothing set, what setup continue says is what is typed.
 set -l csset (tmux-lives setup continue 2>/dev/null)
 t "continue: setup continue and the start agree on the command with none set" "continue: $__tcz_continue_default" "$csset"
@@ -11654,9 +11674,9 @@ command tmux -L $sock send-keys -t "=$rsl:" Enter
 __tcg_screen_has "=$rsl:" "*$__tcz_landing_frame_glyphs[5] tcz-rs-proj-$fish_pid*" 30 >/dev/null
 # The command that continues Claude, set under the open page: the next refresh shows it. r is not that command.
 set -l rsset (__tcg_screen_has "=$rsl:" '*⏎ claude --continue*' 10; and echo 1; or echo 0)
-command tmux -L $sock set -g @tmux_lives_continue mycont
-set -a rsset (__tcg_screen_has "=$rsl:" '*⏎ mycont*' 60; and echo 1; or echo 0)
-t "app: a project's preview names what Enter types, a setting changed under the open page included" "1 1" "$rsset"
+command tmux -L $sock set -g @tmux_lives_continue '~/bin/mycc $HOME'
+set -a rsset (__tcg_screen_has "=$rsl:" '*⏎ ~/bin/mycc $HOME*' 60; and echo 1; or echo 0)
+t "app: a project's preview names what Enter types, a setting changed under the open page included, as it was written" "1 1" "$rsset"
 command tmux -L $sock send-keys -t "=$rsl:" r
 set -l rson ''
 for i in (seq 30)
