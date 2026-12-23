@@ -26,8 +26,9 @@ end
 # can make a wrong target land correctly by luck. Run the whole suite with neither.
 set -e TMUX
 set -e TMUX_PANE
-# What the panes' shells run stays out of the user's fish history.
+# What the panes' shells run stays out of the user's fish and bash histories.
 set -gx XDG_DATA_HOME $TMUX_LIVES_TEST_UVARS/data
+set -gx HISTFILE $TMUX_LIVES_TEST_UVARS/bash_history
 set -g FAIL 0
 set -g sock test-tcz-$fish_pid
 set -g shimdir /tmp/tcz-shim-$fish_pid

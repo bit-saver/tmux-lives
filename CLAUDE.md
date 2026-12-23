@@ -77,9 +77,9 @@ sourced at fragment load and re-applied on non-ShellFish attach; `setup conf edi
 ## Command surface
 
 Everything is `tmux-lives <verb>`. Help-page order: meta cluster `help` · `setup` · `update`, then the
-session cluster `new/attach/picker/fix/categorize/clear/close` (aliases `u`, `n/a/p/f/c/x|q`).
+session cluster `new/claude/attach/picker/fix/categorize/clear/close` (aliases `u`, `n/a/p/f/c/x|q`).
 
-- `setup install | verify | teardown | keys | auto | color | conf | cap | theme | landing` — the setup
+- `setup install | verify | teardown | keys | auto | color | conf | theme | landing | launch | continue` — the setup
   subcommands also work top-level as a **hidden**, undocumented shortcut (`tmux-lives auto on`).
 - `update`/`u` wraps `fisher update bit-saver/tmux-lives` and reports whether anything actually changed
   (cksum digest before/after), diverting fisher's output to a temp file via `>file` — **not** a `(…)`
@@ -117,10 +117,10 @@ for t in tests/test-*.fish; fish $t; end          # then again with: fish --no-c
 
 - Run **each mode as its own foreground Bash call** with an explicit `timeout: 600000`. The harness still
   backgrounds a call at ~180 s: send a long suite to a log, start nothing else, wait for its completion
-  notice, grep the log. Re-running repeats the backgrounding; killing a run leaks its test servers.
+  notice, grep the log. Killing a run leaks its test servers.
 - **Never** wrap the suite in a shell `timeout` — it truncates with no trailer and reads as a false clean.
-- Capture failures with `grep -E '^FAIL'`, **never `tail -1`** — that hides which assertion fired.
-- Current: **9/9 `ALL PASS` in both modes.** `test-tmux-install.fish` reports **971 plain / 970 `--no-config`**
+- Capture failures with `grep -E '^FAIL'`, **never `tail -1`**.
+- Current: **9/9 `ALL PASS` in both modes.** `test-tmux-install.fish` reports **983 plain / 982 `--no-config`**
   on every host. **The 1-count delta between modes is BY DESIGN** (one isolation assertion gated on plain
   fish) — do not "fix" it.
 - `test-tmux-categorize.fish` and `test-tmux-auto.fish` print `ALL PASS` with **no count** — judge by the
@@ -149,7 +149,8 @@ stub. Copy that prologue into any new suite. See `[[tmux_test_isolation]]`.
 
 **A third $HOME seam:** `tmux_lives_render_cache_dir` — the categorize and install suites set it.
 ⚠ The directory is shared (the landing app keeps `projects.tsv` there): its prune deletes only
-`<digits>-<hex6>.tsv` files. Any suite that can start a landing app must export
+`<digits>-<hex6>.tsv` files. A suite that types into a pane sets its own
+`XDG_DATA_HOME` and `HISTFILE`, or it writes the user's own. Any suite that can start a landing app must export
 `tmux_lives_claude_projects_dir` / `tmux_lives_project_cache` (auto, categorize, install do). Real-cache
 brackets check this run's **footprint** (seam rows, its own fixture folders — a row's last field — no data
 rows left under its header), never an mtime: the user's landing apps rewrite `projects.tsv` mid-run.
@@ -233,7 +234,7 @@ impossible to notice missing. `@tmux_lives_display` deliberately stays **live** 
 
 ⚠ `test "$x" = (__tcz_emit_get …)` **throws** when nothing is cached: capture into a variable, then quote it.
 
-Details: `[[tick_tmux_call_batching]]`. A tick self-rate-limit was **DROPPED unbuilt** (user's call).
+Details: `[[tick_tmux_call_batching]]`. Tick self-rate-limit: **DROPPED** (user's call).
 
 ---
 
@@ -294,10 +295,7 @@ arrangements per mode, all reachable cold); `_v6_rest` is the other 28, appended
 header). `mono deep` is the one hand-placed row — kept for being the user's repeatedly-favourite palette,
 not for being the most robust (bound-1 margin 0.0050 vs ≥0.0113 elsewhere).
 
-**Migration (`__tmux_lives_migrate_v6`) resets to `mono deep`, preserving only the seed.** Idempotent, runs
-on `fisher update`.
-
-In the theme picker `z` **rolls the real recipe space** (session-local 12-entry history).
+**Migration (`__tmux_lives_migrate_v6`) resets to `mono deep`, keeping the seed**; idempotent, runs on `fisher update`.
 
 ### The tie-break is structural, not a float comparison
 
@@ -549,6 +547,9 @@ per-tab `_landing-N` chooser (`general`, then `claude`: live sessions, then one 
   types `cd "<dir>"`⏎ into each new tab), drained to a 0.3 s gap unless a held move; CR LF is one ⏎. In a
   landing's first second (`settle`) a lone key waits 0.3 s, then acts; text without its ⏎ owes one, and an ⏎
   typed before the first paint is dropped. Space (search) bypasses all of it.
+- **Continue** — `setup continue <command>` → `@tmux_lives_continue`, else `claude --continue`: typed by
+  `__tcz_claude_start` for Enter on a project and for `tmux-lives claude` (verb `claude-session`: the pane with
+  claude in exactly that folder, else a new session).
 - **Launch** (backtick) — `setup launch <command>` → `@tmux_lives_launch`; `__tcz_landing_launch` switches to the
   session named like its first word, first running the command outside tmux with no terminal (10 s at most). ⚠ It
   reaches the DEFAULT socket: a test or probe of it sets `TMUX_TMPDIR`.
@@ -565,19 +566,18 @@ per-tab `_landing-N` chooser (`general`, then `claude`: live sessions, then one 
 
 ---
 
-## Current state — 2026-12-22
+## Current state — 2026-12-23
 
-Live on both (checksums compared 12-22): everything through `ab6e774`. Merged 12-22, awaiting `fisher update`:
-Space alone opens the search. Rocket restarts Sundays 03:30. **Next:** a Mac command that starts a session in the cwd and
-runs `cldc` in it; then the workspace-TUI sidebar (`[[landing-session]]`). ⛔ Vault on hold since 12-08: the landing
-spec's vault copy is pending.
+Live on both: everything through `ab6e774`. Merged since, awaiting `fisher update`: Space alone opens the search;
+`tmux-lives claude` and `setup continue`. Rocket restarts Sundays 03:30. **Next:** `tlc` = `tmux-lives claude` (Fish
+Config's); the workspace-TUI sidebar (`[[landing-session]]`). ⛔ Vault on hold since 12-08: the landing spec waits.
 
 **Autostart needs a terminal and skips VS Code** (`__tmux_should_autostart`; why: `[[landing-session]]`).
 
 ### Theme work — ON HOLD since 2026-09-21/22
 
 Target: the seed **verbatim** + its shades + greys (colour calls are Claude's); prototype
-`artifacts/mockgen/v7proto.py`. Details and the open v7 question: `[[mono-first-not-radical]]`.
+`artifacts/mockgen/v7proto.py`. The open v7 question: `[[mono-first-not-radical]]`.
 
 ### Shipped — the rules they left behind
 
@@ -589,8 +589,8 @@ Target: the seed **verbatim** + its shades + greys (colour calls are Claude's); 
 
 ### Open
 
-- **Login hardening pending** (a `has-session` guard before the attach `exec`); detach ends SSH: skip (12-01).
-- Can-wait minors, iTerm2 real host, `close`'s help row, the rehearsal recipe: `[[landing-session]]`.
+- **Login hardening pending** (`has-session` before the attach `exec`); detach ends SSH: skip (12-01).
+- Can-wait minors, iTerm2 real host, the rehearsal recipe: `[[landing-session]]`.
 
 ---
 
@@ -600,4 +600,4 @@ Target: the seed **verbatim** + its shades + greys (colour calls are Claude's); 
   before this prune. History, not guidance.
 - **The memory store** (`~/.claude/projects/-home-bitsaver-workspace-tmux-lives/memory/`), indexed by
   `MEMORY.md` — the durable knowledge layer; **prefer adding depth there over growing this file.**
-- **claude-mem:** history through **2026-06-17** is labelled `fish` — query `project: "fish"` too.
+- **claude-mem** before 2026-06-18: `project: "fish"`.
