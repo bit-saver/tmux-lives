@@ -79,7 +79,7 @@ sourced at fragment load and re-applied on non-ShellFish attach; `setup conf edi
 Everything is `tmux-lives <verb>`. Help-page order: meta cluster `help` · `setup` · `update`, then the
 session cluster `new/claude/attach/picker/fix/categorize/clear/close` (aliases `u`, `n/a/p/f/c/x|q`).
 
-- `setup install | verify | teardown | keys | auto | color | conf | theme | landing | launch | continue` — the setup
+- `setup install | verify | teardown | keys | auto | color | conf | theme | landing | launch | continue | resume` — the setup
   subcommands also work top-level as a **hidden**, undocumented shortcut (`tmux-lives auto on`).
 - `update`/`u` wraps `fisher update bit-saver/tmux-lives` and reports whether anything actually changed
   (cksum digest before/after), diverting fisher's output to a temp file via `>file` — **not** a `(…)`
@@ -115,12 +115,12 @@ Gate:
 for t in tests/test-*.fish; fish $t; end          # then again with: fish --no-config $t
 ```
 
-- Run **each mode as its own foreground Bash call** with an explicit `timeout: 600000`. The harness still
-  backgrounds a call at ~180 s: send a long suite to a log, start nothing else, wait for its completion
-  notice, grep the log. Killing a run leaks its test servers.
+- Run it in the **background, five suites at a time**, longest first, one log each
+  (`artifacts/gate.sh`, rocket only; ~10 min, one after another ~30).
+  A suite that fails there is rerun alone; one that fails again is a finding, not load. Killing a run leaks its test servers.
 - **Never** wrap the suite in a shell `timeout` — it truncates with no trailer and reads as a false clean.
 - Capture failures with `grep -E '^FAIL'`, **never `tail -1`**.
-- Current: **9/9 `ALL PASS` in both modes.** `test-tmux-install.fish` reports **983 plain / 982 `--no-config`**
+- Current: **9/9 `ALL PASS` in both modes.** `test-tmux-install.fish` reports **993 plain / 992 `--no-config`**
   on every host. **The 1-count delta between modes is BY DESIGN** (one isolation assertion gated on plain
   fish) — do not "fix" it.
 - `test-tmux-categorize.fish` and `test-tmux-auto.fish` print `ALL PASS` with **no count** — judge by the
@@ -234,7 +234,7 @@ impossible to notice missing. `@tmux_lives_display` deliberately stays **live** 
 
 ⚠ `test "$x" = (__tcz_emit_get …)` **throws** when nothing is cached: capture into a variable, then quote it.
 
-Details: `[[tick_tmux_call_batching]]`. Tick self-rate-limit: **DROPPED** (user's call).
+Details: `[[tick_tmux_call_batching]]`. No tick self-rate-limit (user's call).
 
 ---
 
@@ -547,8 +547,8 @@ per-tab `_landing-N` chooser (`general`, then `claude`: live sessions, then one 
   types `cd "<dir>"`⏎ into each new tab), drained to a 0.3 s gap unless a held move; CR LF is one ⏎. In a
   landing's first second (`settle`) a lone key waits 0.3 s, then acts; text without its ⏎ owes one, and an ⏎
   typed before the first paint is dropped. Space (search) bypasses all of it.
-- **Continue** — `setup continue <command>` → `@tmux_lives_continue`, else `claude --continue`: typed by
-  `__tcz_claude_start` for Enter on a project and for `tmux-lives claude` (verb `claude-session`: the pane with
+- **Continue** — `setup continue <command>` → `@tmux_lives_continue`, else `claude --continue` (`setup resume`: the
+  same for `r`): typed by `__tcz_claude_start` for Enter on a project and for `tmux-lives claude` (verb `claude-session`: the pane with
   claude in exactly that folder, else a new session).
 - **Launch** (backtick) — `setup launch <command>` → `@tmux_lives_launch`; `__tcz_landing_launch` switches to the
   session named like its first word, first running the command outside tmux with no terminal (10 s at most). ⚠ It
@@ -568,9 +568,9 @@ per-tab `_landing-N` chooser (`general`, then `claude`: live sessions, then one 
 
 ## Current state — 2026-12-23
 
-Live on both: everything through `ab6e774`. Merged since, awaiting `fisher update`: Space alone opens the search;
-`tmux-lives claude` and `setup continue`. Rocket restarts Sundays 03:30. **Next:** `tlc` = `tmux-lives claude` (Fish
-Config's); the workspace-TUI sidebar (`[[landing-session]]`). ⛔ Vault on hold since 12-08: the landing spec waits.
+Live on both (checksums, 12-23): everything through `bc582f5`. Awaiting `fisher update`:
+`setup resume`. Rocket restarts Sundays 03:30. **Next:** the workspace-TUI sidebar (`[[landing-session]]`). ⛔ Vault on
+hold since 12-08: the landing spec waits.
 
 **Autostart needs a terminal and skips VS Code** (`__tmux_should_autostart`; why: `[[landing-session]]`).
 

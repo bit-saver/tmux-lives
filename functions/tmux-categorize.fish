@@ -9,8 +9,6 @@
 set -g __tcz_shells fish bash sh zsh dash
 # Boring pager/tailer commands: don't count as "running" for naming purposes.
 set -g __tcz_boring tail less watch cat more bat
-# What continues Claude in a folder when setup continue names no command.
-set -g __tcz_continue_default 'claude --continue'
 set -g __tcz_self (path resolve (status filename))
 # The one place the landing pane's command is spelled. Its stderr goes nowhere:
 # the diff painter never repaints an unchanged row, so error text would stay on
@@ -1667,19 +1665,18 @@ function __tcz_claude_cwds --description 'lines: "<pane id>\t<cwd>" of every pan
     end
 end
 
-function __tcz_continue_cmd --description 'the command that continues Claude in a folder: the one named with setup continue, else __tcz_continue_default'
+function __tcz_claude_cmd --argument-names how --description 'the command typed to continue or resume (<how>) Claude in a folder: the one named with setup <how>, else claude --<how>'
     # Read live: the per-pass memo can hold tmux's escapes for a command.
-    set -l cmd (tmux show-options -gqv @tmux_lives_continue 2>/dev/null)
-    test -n "$cmd"; or set cmd $__tcz_continue_default
+    set -l cmd (tmux show-options -gqv @tmux_lives_$how 2>/dev/null)
+    test -n "$cmd"; or set cmd "claude --$how"
     printf '%s\n' "$cmd"
 end
 
-function __tcz_claude_start --argument-names folder how --description 'start claude in a new session born in <folder>, typing the command that continues it there, or claude --resume when <how> is resume; print the session'"'"'s id, as the categorizer may rename it'
+function __tcz_claude_start --argument-names folder how --description 'start claude in a new session born in <folder>, typing the command that continues or resumes (<how>) it there; print the session'"'"'s id, as the categorizer may rename it'
     set -l id (tmux new-session -d -c "$folder" -P -F '#{session_id}' 2>/dev/null)
     test -n "$id"; or return 1
     # Read only now: where no server ran, the new session started one, and that loaded the option.
-    set -l cmd (__tcz_continue_cmd)
-    test "$how" = resume; and set cmd 'claude --resume'
+    set -l cmd (__tcz_claude_cmd $how)
     # -l: a command named like a key (dc, home) is text too. The \: tmux takes a ; at the end of an argument for its own.
     tmux send-keys -t $id -l -- (string replace -r ';$' '\\\\;' -- "$cmd") \; send-keys -t $id Enter 2>/dev/null
     echo $id
@@ -1693,7 +1690,7 @@ function __tcz_claude_session --argument-names folder --description 'print the i
         set -l f (string split -m 1 \t -- $row)
         test "$f[2]" = "$folder"; and echo $f[1]; and return
     end
-    __tcz_claude_start "$folder"
+    __tcz_claude_start "$folder" continue
 end
 
 function __tcz_age --argument-names secs --description 'pure: seconds -> a short relative-age token (now / Nm / Nh / Nd / Nw)'
@@ -1835,7 +1832,7 @@ function __tcz_landing_model --argument-names self --description '__tcz_landing_
     test $nold -gt 0; and printf 'older\tolder\t0\t%s\t▸ older (%s)\n' $nold $nold
 end
 
-function __tcz_landing_rows --argument-names self --description '__tcz_landing_rows <self> [--open|--all] [-- <discovery rows>]: all that a refresh of the landing app needs, one item a line: the launch command (empty: none), the one that continues Claude, the chooser rows (__tcz_landing_model), a --, the discovery rows -- those given, else read now.'
+function __tcz_landing_rows --argument-names self --description '__tcz_landing_rows <self> [--open|--all] [-- <discovery rows>]: all that a refresh of the landing app needs, one item a line: the launch command (empty: none), the ones that continue and resume Claude, the chooser rows (__tcz_landing_model), a --, the discovery rows -- those given, else read now.'
     set -l depth
     contains -- "$argv[2]" --open --all; and set depth $argv[2]
     set -l at (contains -i -- -- $argv)
@@ -1846,7 +1843,7 @@ function __tcz_landing_rows --argument-names self --description '__tcz_landing_r
         set disc (__tcz_claude_projects)
     end
     set -l model (__tcz_landing_model "$self" $depth -- $disc)
-    printf '%s\n' "$(__tcz_tmux_global launch)" "$(__tcz_continue_cmd)" $model -- $disc
+    printf '%s\n' "$(__tcz_tmux_global launch)" "$(__tcz_claude_cmd continue)" "$(__tcz_claude_cmd resume)" $model -- $disc
 end
 
 function __tcz_landing_refresh --description '__tcz_landing_refresh <self> [--open|--all] [-- <discovery rows>]: run __tcz_landing_rows in a process of its own, in place of one still under way. Its lines are in the file __tcz_lr_file once that exists; with no such file and __tcz_lr_pid gone it failed. End it with __tcz_landing_refresh_end.'
@@ -1940,7 +1937,7 @@ function __tcz_landing_info --argument-names row w h --description 'the preview 
         string match -q -- "$HOME/*" $dir; and set dir "~"(string sub -s (math (string length -- $HOME) + 1) -- $dir)
         set -l age (__tcz_age (math (date +%s) - $f[4]))
         test "$age" = now; or set age "$age ago"
-        set lines '' " $dir" " $MUT""last conversation $age$RST" '' " ⏎ $(__tcz_tmux_global continue)" ' r claude --resume'
+        set lines '' " $dir" " $MUT""last conversation $age$RST" '' " ⏎ $(__tcz_tmux_global continue)" " r $(__tcz_tmux_global resume)"
     else if test "$f[2]" = older
         set -l noun projects
         test "$f[4]" = 1; and set noun project
@@ -2017,8 +2014,8 @@ function __tcz_landing_paint --description '__tcz_landing_paint <sel> <rows> <co
     set -q __tcz_lp_find; and set find "search $__tcz_lp_find"
     # From the refresh's own read of the options. Only its name is used: a command past its first word can hold tmux's escapes here.
     set -l launch (__tcz_tmux_global launch)
-    # The preview names the continue command.
-    set -l key (string join \n -- $sel $rows $cols $hold "$mode" "$current" "$__tcz_lp_note" "$find" "$launch" "$(__tcz_tmux_global continue)" $model $cap | string collect)
+    # The preview names the commands that continue and resume Claude.
+    set -l key (string join \n -- $sel $rows $cols $hold "$mode" "$current" "$__tcz_lp_note" "$find" "$launch" "$(__tcz_tmux_global continue)" "$(__tcz_tmux_global resume)" $model $cap | string collect)
     if test "$__tcz_pe_force" != 1; and set -q __tcz_lp_key; and test "$key" = "$__tcz_lp_key"
         return 1
     end
@@ -2192,14 +2189,15 @@ function __tcz_landing --argument-names mode client --description 'the landing a
         end
         if set -l cut (contains -i -- -- $got)
             set pass (math "($pass + 1) % 10")
-            # The legend and the preview read these two commands from the per-pass memo. The second takes the place of the
-            # option's own copy there, which has tmux's escapes.
+            # The legend and the preview read these commands from the per-pass memo. The last two take the place of the
+            # options' own copies there, which have tmux's escapes.
             set -g __tcz_tmux_g_launch $got[1]
             set -g __tcz_tmux_g_continue $got[2]
+            set -g __tcz_tmux_g_resume $got[3]
             set disc $got[(math $cut + 1)..]
             # The pointer follows its row (target and category) when rows shift.
             set -l keep (string replace -r '^([^\t]*\t[^\t]*)\t.*$' '$1' -- $model[(math $sel + 1)])
-            set model $got[2..$cut]; set -e model[1 -1]
+            set model $got[3..$cut]; set -e model[1 -1]
             set -l at (contains -i -- "$keep" (string replace -r '^([^\t]*\t[^\t]*)\t.*$' '$1' -- $model))
             # A live session to find by name: the switcher's current one when it opens, or the one under the
             # pointer when its category changed (claude started or exited there). A gray row can share its name.

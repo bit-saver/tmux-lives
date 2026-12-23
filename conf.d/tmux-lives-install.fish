@@ -47,6 +47,7 @@ function __tmux_lives_render_fragment --description 'Emit the tmux.conf fragment
     test (count $argv) -ge 19; or set landing on
     set -l launch $argv[20]       # command the chooser's launch key runs ('' = none)
     set -l continue $argv[21]     # command that continues Claude in a folder ('' = claude --continue)
+    set -l resume $argv[22]       # command that resumes a conversation there ('' = claude --resume)
     # Canonicalize once: whatever garbage argv[19] carries, everything downstream
     # (the branch below AND the commandeer line's trailing token) reads this same
     # literal on/off — the single shared rule is __tmux_lives_landing_enabled.
@@ -268,7 +269,7 @@ function __tmux_lives_render_fragment --description 'Emit the tmux.conf fragment
         set -a f "set-hook -gu after-split-window"
     end
     # Single quotes keep the command as it was typed: in double quotes tmux would expand its $ and ~.
-    for cmd in launch continue
+    for cmd in launch continue resume
         set -a f "set -g @tmux_lives_$cmd '"(string replace -a "'" "'\\''" -- "$$cmd")"'"
     end
     # `set -ga` appends UNCONDITIONALLY and this fragment is re-sourced on every reload,
@@ -351,7 +352,7 @@ function __tmux_lives_write_fragment --description 'Render the managed fragment,
     set -l tmuxdir "$HOME/.config/tmux"
     set -l fragment "$tmuxdir/tmux-lives.conf"
     mkdir -p $tmuxdir
-    __tmux_lives_render_fragment $cat (__tmux_lives_key tmux_lives_prefix_key S) (__tmux_lives_key tmux_lives_switcher_key M-s) (__tmux_lives_key tmux_lives_bar_color '') (__tmux_lives_key tmux_lives_status_invert 0) (__tmux_lives_key tmux_lives_modal_key M-m) (__tmux_lives_key tmux_lives_scratch_key M-t) (__tmux_lives_key tmux_lives_resize_key M-r) (__tmux_lives_key tmux_lives_status_pos_key C-M-a) (__tmux_lives_key tmux_lives_status_vis_key C-M-s) (__tmux_lives_key tmux_lives_cursor_style block) (__tmux_lives_key tmux_lives_theme_key M-k) (__tmux_lives_key tmux_lives_theme mono) (__tmux_lives_key tmux_lives_theme_lspan 0.55) (__tmux_lives_key tmux_lives_theme_peakc 0.11) (__tmux_lives_key tmux_lives_theme_peakpos 0.50) (__tmux_lives_key tmux_lives_theme_arrangement deep) (__tmux_lives_key tmux_lives_sync_terminals 'xterm*') (__tmux_lives_key tmux_lives_landing on) (__tmux_lives_key tmux_lives_launch '') (__tmux_lives_key tmux_lives_continue '') > $fragment
+    __tmux_lives_render_fragment $cat (__tmux_lives_key tmux_lives_prefix_key S) (__tmux_lives_key tmux_lives_switcher_key M-s) (__tmux_lives_key tmux_lives_bar_color '') (__tmux_lives_key tmux_lives_status_invert 0) (__tmux_lives_key tmux_lives_modal_key M-m) (__tmux_lives_key tmux_lives_scratch_key M-t) (__tmux_lives_key tmux_lives_resize_key M-r) (__tmux_lives_key tmux_lives_status_pos_key C-M-a) (__tmux_lives_key tmux_lives_status_vis_key C-M-s) (__tmux_lives_key tmux_lives_cursor_style block) (__tmux_lives_key tmux_lives_theme_key M-k) (__tmux_lives_key tmux_lives_theme mono) (__tmux_lives_key tmux_lives_theme_lspan 0.55) (__tmux_lives_key tmux_lives_theme_peakc 0.11) (__tmux_lives_key tmux_lives_theme_peakpos 0.50) (__tmux_lives_key tmux_lives_theme_arrangement deep) (__tmux_lives_key tmux_lives_sync_terminals 'xterm*') (__tmux_lives_key tmux_lives_landing on) (__tmux_lives_key tmux_lives_launch '') (__tmux_lives_key tmux_lives_continue '') (__tmux_lives_key tmux_lives_resume '') > $fragment
     __tmux_lives_ensure_source_line "$HOME/.tmux.conf" $fragment
     __tmux_lives_reload
 end
@@ -2260,7 +2261,8 @@ function __tmux_lives_setup_help_lines --description 'tmux-lives setup help cont
         'conf [edit|add|reset]       manage ~/.tmux-lives.conf (reset=defaults)' \
         'landing on|off|status       land every new tab on the chooser' \
         'launch [<command>|off]      app the backtick key opens on the chooser' \
-        'continue [<command>|off]    command that continues Claude in a folder'
+        'continue [<command>|off]    command that continues Claude in a folder' \
+        'resume [<command>|off]      command r types on a project in the chooser'
 end
 
 function __tmux_lives_setup_help --description 'tmux-lives setup command list'
@@ -2294,6 +2296,8 @@ function __tmux_lives_setup_dispatch
             __tmux_lives_launch_cmd $argv[2..]
         case continue
             __tmux_lives_continue_cmd $argv[2..]
+        case resume
+            __tmux_lives_resume_cmd $argv[2..]
         case '*'
             echo "tmux-lives setup: unknown command '$argv[1]'" >&2
             __tmux_lives_setup_help >&2
@@ -2342,8 +2346,12 @@ function __tmux_lives_launch_cmd --description 'tmux-lives setup launch [<comman
     __tmux_lives_command_cmd launch none $argv
 end
 
-function __tmux_lives_continue_cmd --description 'tmux-lives setup continue [<command>|off]: the command typed to continue Claude in a folder (unset: must agree with __tcz_continue_default in tmux-categorize.fish)'
+function __tmux_lives_continue_cmd --description 'tmux-lives setup continue [<command>|off]: the command typed to continue Claude in a folder (unset: must agree with __tcz_claude_cmd in tmux-categorize.fish)'
     __tmux_lives_command_cmd continue 'claude --continue' $argv
+end
+
+function __tmux_lives_resume_cmd --description 'tmux-lives setup resume [<command>|off]: the command r types on a project in the chooser (unset: as for continue)'
+    __tmux_lives_command_cmd resume 'claude --resume' $argv
 end
 
 function __tmux_lives_digest --description 'cksum over the given files (tmux-lives update change-detection)'
@@ -2423,7 +2431,7 @@ function tmux-lives --description 'tmux-lives: unified command — setup/update/
             __tmux_categorize
         case setup
             __tmux_lives_setup_dispatch $argv[2..]
-        case install i verify v teardown keys auto color conf landing launch continue
+        case install i verify v teardown keys auto color conf landing launch continue resume
             # hidden shortcut: setup subcommands also work at top level (kept out of help)
             __tmux_lives_setup_dispatch $argv
         case '*'

@@ -738,14 +738,15 @@ cleanup
 set -g tmux_categorize_script $__tac_cat_stub
 
 # ---------------------------------------------------------------------
-# preexec: a session is named at once when claude, or the set continue command, is typed in it.
+# preexec: a session is named at once when claude, or the set continue or resume command, is typed in it.
 # Each case is its own pane; the claims run in the background, so they are read once those due are in.
 set -g tmux_categorize_script $cc_dir/claim.fish
 printf '#!/usr/bin/env fish\ntest "$argv[1]" = claim; and echo $argv[2] >> %s/claims\n' $cc_dir > $tmux_categorize_script
 set -gx TMUX fake
 set -l px_want
+set -g tmux_lives_resume cldr
 set -l i 0
-for px in 'cldc|cldc|1' 'cldc|  cldc |1' 'cldc|cldc --x|0' 'cldc|ls|0' 'cldc|claude -r|1' 'a "b c"|a "b c"|1' '|cldc|0' '||0' '|claude|1' 'unset|cldc|0'
+for px in 'cldc|cldc|1' 'cldc|  cldc |1' 'cldc|cldc --x|0' 'cldc|ls|0' 'cldc| cldr|1' '|cldr --x|0' 'cldc|claude -r|1' 'a "b c"|a "b c"|1' '|cldc|0' '||0' '|claude|1' 'unset|cldc|0'
     set i (math $i + 1)
     set -l c (string split '|' -- $px)
     set -g tmux_lives_continue "$c[1]"
@@ -756,8 +757,8 @@ for px in 'cldc|cldc|1' 'cldc|  cldc |1' 'cldc|cldc --x|0' 'cldc|ls|0' 'cldc|cla
 end
 for i in (seq 50); test (count (cat $cc_dir/claims 2>/dev/null)) -ge (count $px_want); and break; sleep 0.1; end
 sleep 0.5
-t "preexec: claude and the set command, blanks around it aside, claim the session; another line, or any with nothing set, does not" "$px_want" (sort -t % -k2n $cc_dir/claims | string join ' ')
-set -e tmux_lives_continue
+t "preexec: claude and the set commands, blanks around them aside, claim the session; another line, or any with nothing set, does not" "$px_want" (sort -t % -k2n $cc_dir/claims | string join ' ')
+set -e tmux_lives_continue tmux_lives_resume
 set -e TMUX_PANE
 set -e TMUX
 rm -rf $cc_dir; set -e cc_dir

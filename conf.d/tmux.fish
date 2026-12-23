@@ -366,10 +366,11 @@ function __tmux_lives_claude --description 'Go to the pane Claude runs in for th
 end
 
 # ---- rename hooks (inside tmux only) ----
-function __tmux_rename_on_preexec --on-event fish_preexec --description 'Instant claude rename when you launch it, with claude or with the command set with setup continue'
+function __tmux_rename_on_preexec --on-event fish_preexec --description 'Instant claude rename when you launch it, with claude or with the command set with setup continue or resume'
     set -q TMUX; or return 0
     if not string match -qr '^\s*claude(\s|$)' -- "$argv[1]"
-        test -n "$tmux_lives_continue"; and test "$(string trim -- "$argv[1]")" = "$tmux_lives_continue"; or return 0
+        set -l line "$(string trim -- "$argv[1]")"
+        test -n "$line"; and contains -- "$line" "$tmux_lives_continue" "$tmux_lives_resume"; or return 0
     end
     set -l raw (string match -r -- '--name\s+(.+)$' "$argv[1]")[2]
     # Drop trailing flags (" --resume", " -r") — same rule as __tcz_cmdline_name.

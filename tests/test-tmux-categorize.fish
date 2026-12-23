@@ -154,7 +154,7 @@ set -l macpid $last_pid
 sleep 0.4
 t "is_claude: versioned cmd + claude child -> yes" "0" (__tcz_pane_is_claude 2.1.185 $macpid; echo $status)
 kill $macpid 2>/dev/null
-pkill -f 'Mac Ver' 2>/dev/null
+pkill -f "$shimdir/claude.*Mac Ver" 2>/dev/null          # this run's own: another may be under way
 
 # ---------------------------------------------------------------------
 # ShellFish client detection (fake-environ seam + real /proc)
@@ -757,7 +757,7 @@ set -l parentpid $last_pid
 sleep 0.4
 t "cmdline: found via child pgrep" "Child Test" (__tcz_cmdline_name $parentpid)
 kill $parentpid 2>/dev/null
-pkill -f 'Child Test' 2>/dev/null
+pkill -f "$shimdir/claude.*Child Test" 2>/dev/null
 
 # ---------------------------------------------------------------------
 # __tcz_snapshot (integration, isolated socket via PATH shim)
@@ -9616,6 +9616,8 @@ command tmux -L $sock new-session -d -s victim -x 80 -y 24 'sleep 2'
 env SHELL=/bin/sh TERM=xterm-256color script -qec "tmux attach -t =victim" /dev/null >/dev/null 2>&1 &
 set -l pdn 0
 while test $pdn -lt 40; and command tmux -L $sock has-session -t =victim 2>/dev/null
+    # tmux 3.3a now and then misses a child's exit until another child of its own ends. A real server's status job is one.
+    command tmux -L $sock run-shell true
     sleep 0.2
     set pdn (math $pdn + 1)
 end
@@ -10239,11 +10241,15 @@ for c in 'q|-gu|claude|--continue' 'r|mycont "two words" $HOME|mycont|two words|
     set -l born (command tmux -L $sock display-message -p -t "$got[1]" '#{session_id} #{session_path}' 2>/dev/null)
     t "claude-session: with none in the folder ($f[1]), one is born there and runs the command set, or claude --continue" "0 $got[1] $__tcg_csd/$f[1] $f[3]|$__tcg_csd/$f[1] $(math $csn + $csi)" "$got[2] $born $ran $(command tmux -L $sock list-sessions | count)"
 end
-# resume is no part of the setting, and a folder that is not there makes no session (tmux would start it in another).
+# Resume has a setting of its own.
 command tmux -L $sock set -g @tmux_lives_continue mycont
 __tcz_claude_start $__tcg_csd/u resume >/dev/null
 set -l csr (__tcg_cs_rec 4)
-t "claude start: resume runs claude --resume whatever is set" "claude|--resume|$__tcg_csd/u" "$csr"
+command tmux -L $sock set -g @tmux_lives_resume 'mycont r'
+__tcz_claude_start $__tcg_csd/u resume >/dev/null
+set -a csr (__tcg_cs_rec 5)
+set csi (math $csi + 2)
+t "claude start: resume runs claude --resume whatever continue is, or the command set for it" "claude|--resume|$__tcg_csd/u mycont|r|$__tcg_csd/u" "$csr"
 # tmux takes a ; at the end of an argument for its own. The setting comes from a file, as the fragment writes it.
 set -l csshow
 for c in 'w mycont;' 'x mycont a \\;'
@@ -10252,14 +10258,15 @@ for c in 'w mycont;' 'x mycont a \\;'
     command tmux -L $sock source-file $__tcg_csd/conf
     set -l got (__tcg_cs $__tcg_csd/$f[1])
     set csi (math $csi + 1)
-    __tcg_cs_rec (math $csi + 1) >/dev/null
+    __tcg_cs_rec $csi >/dev/null
     # The last match: the terminal echoes what is typed before the shell is up, then the prompt shows it.
     set -l line (command tmux -L $sock capture-pane -p -t "$got[1]" | string match -rg '(mycont.*?) *$')
     set -a csshow "$line[-1]"
 end
 t "claude-session: a ; that ends the command is typed too" 'mycont;|mycont a \\;' (string join '|' -- $csshow)
+# tmux would start it in another folder.
 set -l cs3 (__tcg_cs $__tcg_csd/none; __tcg_cs '')
-t "claude-session: a folder that does not exist, or none given, prints nothing, fails and makes no session" "1 1 $(math $csn + 6)" "$cs3 $(command tmux -L $sock list-sessions | count)"
+t "claude-session: a folder that does not exist, or none given, prints nothing, fails and makes no session" "1 1 $(math $csn + $csi)" "$cs3 $(command tmux -L $sock list-sessions | count)"
 # No server: the new session starts one, whose config sets the option. The command is a key's name too, and is typed.
 cleanup
 for i in (seq 50); command tmux -L $sock list-sessions >/dev/null 2>&1; or break; end
@@ -10267,14 +10274,18 @@ printf '%s\n' "set -g default-shell $(status fish-path)" 'set -g @tmux_lives_con
 function tmux; command tmux -f $__tcg_csd/conf $argv; end
 __tcz_claude_session $__tcg_csd/v >/dev/null
 functions -e tmux
-set -l csv (__tcg_cs_rec 7)
+set -l csv (__tcg_cs_rec 8)
 t "claude-session: where no server ran, the command is the one its config sets; a key's name is typed, not pressed" "dc|$__tcg_csd/v" "$csv"
 set -l cshist 0
 for i in (seq 50); grep -qs mycont $XDG_DATA_HOME/fish/fish_history; and set cshist 1; and break; sleep 0.1; end
 t "isolation: what the panes' fish runs is kept in this run's own history" 1 $cshist
-# With nothing set, what setup continue says is what is typed.
-set -l csset (tmux-lives setup continue 2>/dev/null)
-t "continue: setup continue and the start agree on the command with none set" "continue: $__tcz_continue_default" "$csset"
+# With nothing set, what setup says is what is typed.
+command tmux -L $sock set -gu @tmux_lives_continue
+for how in continue resume
+    set -l csset (tmux-lives setup $how 2>/dev/null)
+    set -l cscmd (__tcz_claude_cmd $how)
+    t "$how: setup $how and the start agree on the command with none set" "$how: claude --$how|claude --$how" "$csset|$cscmd"
+end
 functions -e __tcg_cs __tcg_cs_rec
 rm -rf $__tcg_csd $XDG_CONFIG_HOME/fish/functions/{claude,mycont,dc}.fish; set -e __tcg_csd
 cleanup
@@ -11390,6 +11401,7 @@ end
 function __tcg_swgone --description 'poll (≤ 3 s) until the switcher session sw is gone; print 1 when it is, else 0'
     for i in (seq 30)
         command tmux -L $sock has-session -t =sw 2>/dev/null; or begin; echo 1; return 0; end
+        command tmux -L $sock run-shell true          # for an exit tmux missed, as in the close test
         sleep 0.1
     end
     echo 0
@@ -11673,11 +11685,11 @@ command tmux -L $sock send-keys -t "=$rsl:" k
 __tcg_screen_has "=$rsl:" "*$__tcz_landing_frame_glyphs[5] ▸ inactive (1)*" 20 >/dev/null
 command tmux -L $sock send-keys -t "=$rsl:" Enter
 __tcg_screen_has "=$rsl:" "*$__tcz_landing_frame_glyphs[5] tcz-rs-proj-$fish_pid*" 30 >/dev/null
-# The command that continues Claude, set under the open page: the next refresh shows it. r is not that command.
+# The commands for Enter and r, set under the open page: the next refresh shows them.
 set -l rsset (__tcg_screen_has "=$rsl:" '*⏎ claude --continue*' 10; and echo 1; or echo 0)
-command tmux -L $sock set -g @tmux_lives_continue '~/bin/mycc $HOME'
-set -a rsset (__tcg_screen_has "=$rsl:" '*⏎ ~/bin/mycc $HOME*' 60; and echo 1; or echo 0)
-t "app: a project's preview names what Enter types, a setting changed under the open page included, as it was written" "1 1" "$rsset"
+command tmux -L $sock set -g @tmux_lives_continue '~/bin/mycc $HOME' \; set -g @tmux_lives_resume '~/bin/mycr $HOME'
+set -a rsset (__tcg_screen_has "=$rsl:" '*⏎ ~/bin/mycc $HOME*' 60; and echo 1; or echo 0) (__tcg_screen_has "=$rsl:" '* r ~/bin/mycr $HOME*' 1; and echo 1; or echo 0)
+t "app: a project's preview names what Enter and r type, settings changed under the open page included, as they were written" "1 1 1" "$rsset"
 command tmux -L $sock send-keys -t "=$rsl:" r
 set -l rson ''
 for i in (seq 30)
@@ -11686,8 +11698,8 @@ for i in (seq 30)
     sleep 0.1
 end
 set -l rscwd (command tmux -L $sock display-message -p -t "=$rson:" '#{pane_current_path}' 2>/dev/null)
-set -l rstyped (__tcg_screen_has "=$rson:" '*claude --resume*' 30; and echo 1; or echo 0)
-t "app: r on a project starts claude --resume in its folder" "$rsf 1" "$rscwd $rstyped"
+set -l rstyped (__tcg_screen_has "=$rson:" '*~/bin/mycr $HOME*' 30; and echo 1; or echo 0)
+t "app: r on a project starts the resume command in its folder" "$rsf 1" "$rscwd $rstyped"
 for p in $rspids; kill $p 2>/dev/null; end
 rm -rf $pj $tmux_lives_project_cache $rsf
 cleanup

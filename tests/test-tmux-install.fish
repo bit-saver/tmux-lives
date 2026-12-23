@@ -1711,12 +1711,13 @@ rm -f $fragment
 set -e wf17src; set -e wf17line
 
 # landing session (Task 4): a 19th arg, the kill switch, appended after syncterm.
-# Then the launch command, a 20th, and the continue command, a 21st.
-t "write_fragment's call site passes exactly 21 args to render_fragment" 21 (count $_WF17_ARGV)
+# Then the launch, the continue and the resume command, a 20th to a 22nd.
+t "write_fragment's call site passes exactly 22 args to render_fragment" 22 (count $_WF17_ARGV)
 t "write_fragment's call site: arg 18 is tmux_lives_sync_terminals" tmux_lives_sync_terminals "$_WF17_ARGV[18]"
 t "write_fragment's call site: arg 19 is tmux_lives_landing" tmux_lives_landing "$_WF17_ARGV[19]"
 t "write_fragment's call site: arg 20 is tmux_lives_launch" tmux_lives_launch "$_WF17_ARGV[20]"
 t "write_fragment's call site: arg 21 is tmux_lives_continue" tmux_lives_continue "$_WF17_ARGV[21]"
+t "write_fragment's call site: arg 22 is tmux_lives_resume" tmux_lives_resume "$_WF17_ARGV[22]"
 set -e _WF17_ARGV
 
 # themed fragment parses on a real -L server and the options land
@@ -3181,11 +3182,11 @@ t "I-5: a garbage stored value ('no') -> status OFF, same rule render uses" "lan
 set -e tmux_lives_landing
 functions -e __tmux_lives_write_fragment; functions -c __tl_land_wf_bak __tmux_lives_write_fragment; functions -e __tl_land_wf_bak
 
-# --- setup launch, setup continue: the app the chooser's backtick key opens, and the command that continues Claude ---
-t "setup help lists launch and continue, after landing" "landing launch continue" (string match -rg '^(landing|launch|continue) ' -- (__tmux_lives_setup_help_lines) | string join ' ')
+# --- setup launch, continue, resume: the app the chooser's backtick key opens, and the commands that continue and resume Claude ---
+t "setup help lists launch, continue and resume, after landing" "landing launch continue resume" (string match -rg '^(landing|launch|continue|resume) ' -- (__tmux_lives_setup_help_lines) | string join ' ')
 functions -c __tmux_lives_setup_dispatch __tl_lnch_sd_bak
 function __tmux_lives_setup_dispatch; set -g _tl_lnch_sd "$argv"; end
-for ln in launch continue
+for ln in launch continue resume
     set -g _tl_lnch_sd ''
     tmux-lives $ln mycli --fast 2>/dev/null
     t "hidden: $ln -> setup $ln" "$ln mycli --fast" "$_tl_lnch_sd"
@@ -3194,8 +3195,8 @@ functions -e __tmux_lives_setup_dispatch; functions -c __tl_lnch_sd_bak __tmux_l
 set -e _tl_lnch_sd
 # The fragment is written as write_fragment does, to a scratch file that a server of this suite's own sources.
 # - without its TPM line: plugins have no part in this
-# - write_fragment's own call site is checked above (args 20 and 21)
-set -e tmux_lives_launch tmux_lives_continue
+# - write_fragment's own call site is checked above (args 20 to 22)
+set -e tmux_lives_launch tmux_lives_continue tmux_lives_resume
 set -g lnsock tli-launch-$fish_pid
 set -g lnconf /tmp/tli-launch-$fish_pid.conf
 set -g lnbase $LBASE
@@ -3203,13 +3204,13 @@ command tmux -L $lnsock -f /dev/null new-session -d 2>/dev/null
 functions -c __tmux_lives_write_fragment __tl_lnch_wf_bak
 function __tmux_lives_write_fragment
     set -g _tl_lnch_writes (math $_tl_lnch_writes + 1)
-    __tmux_lives_render_fragment $lnbase on (__tmux_lives_key tmux_lives_launch '') (__tmux_lives_key tmux_lives_continue '') | string replace -a /x/cat.fish /tmp/nope.fish | string match -v "run '~*" > $lnconf
+    __tmux_lives_render_fragment $lnbase on (__tmux_lives_key tmux_lives_launch '') (__tmux_lives_key tmux_lives_continue '') (__tmux_lives_key tmux_lives_resume '') | string replace -a /x/cat.fish /tmp/nope.fish | string match -v "run '~*" > $lnconf
     command tmux -L $lnsock source-file $lnconf 2>/dev/null
 end
 function __tl_lnch_opt --argument-names name --description 'the option as the categorizer reads it'
     command tmux -L $lnsock show-options -gqv @tmux_lives_$name 2>/dev/null
 end
-for lns in 'launch none' 'continue claude --continue'
+for lns in 'launch none' 'continue claude --continue' 'resume claude --resume'
     set -l cmd (string split -f1 ' ' -- $lns)
     set -l unset (string split -m 1 -f2 ' ' -- $lns)
     set -l var tmux_lives_$cmd
