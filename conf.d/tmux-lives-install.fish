@@ -46,6 +46,7 @@ function __tmux_lives_render_fragment --description 'Emit the tmux.conf fragment
     set -l landing $argv[19]      # landing-session kill switch: absent = on (unset universal default); '' is off
     test (count $argv) -ge 19; or set landing on
     set -l launch $argv[20]       # command the chooser's launch key runs ('' = none)
+    set -l continue $argv[21]     # command that continues Claude in a folder ('' = claude --continue)
     # Canonicalize once: whatever garbage argv[19] carries, everything downstream
     # (the branch below AND the commandeer line's trailing token) reads this same
     # literal on/off — the single shared rule is __tmux_lives_landing_enabled.
@@ -267,7 +268,9 @@ function __tmux_lives_render_fragment --description 'Emit the tmux.conf fragment
         set -a f "set-hook -gu after-split-window"
     end
     # Single quotes keep the command as it was typed: in double quotes tmux would expand its $ and ~.
-    set -a f "set -g @tmux_lives_launch '"(string replace -a "'" "'\\''" -- "$launch")"'"
+    for cmd in launch continue
+        set -a f "set -g @tmux_lives_$cmd '"(string replace -a "'" "'\\''" -- "$$cmd")"'"
+    end
     # `set -ga` appends UNCONDITIONALLY and this fragment is re-sourced on every reload,
     # so a bare append grows without bound — 54 copies of each name observed on a host
     # with ~18 days of uptime. Guard each: append only when absent.
@@ -348,7 +351,7 @@ function __tmux_lives_write_fragment --description 'Render the managed fragment,
     set -l tmuxdir "$HOME/.config/tmux"
     set -l fragment "$tmuxdir/tmux-lives.conf"
     mkdir -p $tmuxdir
-    __tmux_lives_render_fragment $cat (__tmux_lives_key tmux_lives_prefix_key S) (__tmux_lives_key tmux_lives_switcher_key M-s) (__tmux_lives_key tmux_lives_bar_color '') (__tmux_lives_key tmux_lives_status_invert 0) (__tmux_lives_key tmux_lives_modal_key M-m) (__tmux_lives_key tmux_lives_scratch_key M-t) (__tmux_lives_key tmux_lives_resize_key M-r) (__tmux_lives_key tmux_lives_status_pos_key C-M-a) (__tmux_lives_key tmux_lives_status_vis_key C-M-s) (__tmux_lives_key tmux_lives_cursor_style block) (__tmux_lives_key tmux_lives_theme_key M-k) (__tmux_lives_key tmux_lives_theme mono) (__tmux_lives_key tmux_lives_theme_lspan 0.55) (__tmux_lives_key tmux_lives_theme_peakc 0.11) (__tmux_lives_key tmux_lives_theme_peakpos 0.50) (__tmux_lives_key tmux_lives_theme_arrangement deep) (__tmux_lives_key tmux_lives_sync_terminals 'xterm*') (__tmux_lives_key tmux_lives_landing on) (__tmux_lives_key tmux_lives_launch '') > $fragment
+    __tmux_lives_render_fragment $cat (__tmux_lives_key tmux_lives_prefix_key S) (__tmux_lives_key tmux_lives_switcher_key M-s) (__tmux_lives_key tmux_lives_bar_color '') (__tmux_lives_key tmux_lives_status_invert 0) (__tmux_lives_key tmux_lives_modal_key M-m) (__tmux_lives_key tmux_lives_scratch_key M-t) (__tmux_lives_key tmux_lives_resize_key M-r) (__tmux_lives_key tmux_lives_status_pos_key C-M-a) (__tmux_lives_key tmux_lives_status_vis_key C-M-s) (__tmux_lives_key tmux_lives_cursor_style block) (__tmux_lives_key tmux_lives_theme_key M-k) (__tmux_lives_key tmux_lives_theme mono) (__tmux_lives_key tmux_lives_theme_lspan 0.55) (__tmux_lives_key tmux_lives_theme_peakc 0.11) (__tmux_lives_key tmux_lives_theme_peakpos 0.50) (__tmux_lives_key tmux_lives_theme_arrangement deep) (__tmux_lives_key tmux_lives_sync_terminals 'xterm*') (__tmux_lives_key tmux_lives_landing on) (__tmux_lives_key tmux_lives_launch '') (__tmux_lives_key tmux_lives_continue '') > $fragment
     __tmux_lives_ensure_source_line "$HOME/.tmux.conf" $fragment
     __tmux_lives_reload
 end
@@ -512,6 +515,7 @@ function __tmux_lives_help_lines --description 'tmux-lives help content (unframe
     printf '%-2s%-28s%s\n' u 'update' 'update the plugin (fisher update)'
     echo ''
     printf '%-2s%-28s%s\n' n 'new [name]' 'create a new session (optional name)'
+    printf '%-2s%-28s%s\n' '' 'claude' "go to this folder's Claude, or continue it"
     printf '%-2s%-28s%s\n' a 'attach <name> [-t]' 'attach to a session (-t takes it)'
     printf '%-2s%-28s%s\n' p 'picker [-t]' 'open the session switcher (-t takes it)'
     printf '%-2s%-28s%s\n' f 'fix' 'repair the SSH agent socket'
@@ -2255,7 +2259,8 @@ function __tmux_lives_setup_help_lines --description 'tmux-lives setup help cont
         'theme [<scheme>|list|off]   seed-based bar theme; no-arg=picker' \
         'conf [edit|add|reset]       manage ~/.tmux-lives.conf (reset=defaults)' \
         'landing on|off|status       land every new tab on the chooser' \
-        'launch [<command>|off]      app the backtick key opens on the chooser'
+        'launch [<command>|off]      app the backtick key opens on the chooser' \
+        'continue [<command>|off]    command that continues Claude in a folder'
 end
 
 function __tmux_lives_setup_help --description 'tmux-lives setup command list'
@@ -2287,6 +2292,8 @@ function __tmux_lives_setup_dispatch
             __tmux_lives_landing_cmd $argv[2..]
         case launch
             __tmux_lives_launch_cmd $argv[2..]
+        case continue
+            __tmux_lives_continue_cmd $argv[2..]
         case '*'
             echo "tmux-lives setup: unknown command '$argv[1]'" >&2
             __tmux_lives_setup_help >&2
@@ -2314,20 +2321,29 @@ function __tmux_lives_landing_cmd --description 'tmux-lives setup landing on|off
     end
 end
 
-function __tmux_lives_launch_cmd --description 'tmux-lives setup launch [<command>|off]: set the app the chooser'"'"'s backtick key opens, a command that makes a tmux session named like its first word, then say what is set (unset universal = none)'
+function __tmux_lives_command_cmd --argument-names name unset --description '__tmux_lives_command_cmd <name> <unset> [<command>|off]: tmux-lives setup <name>, for a setting that is a command: set or clear the universal tmux_lives_<name>, then say what is set (<unset>: nothing is)'
+    set -l var tmux_lives_$name
     # The words as one line; a command that has quotes of its own comes quoted whole.
-    set -l cmd (string join ' ' -- $argv | string trim)
+    set -l cmd (string join ' ' -- $argv[3..] | string trim)
     if test -n "$cmd"
         if test "$cmd" = off
-            set -e tmux_lives_launch
+            set -e $var
         else
-            set -U tmux_lives_launch "$cmd"
+            set -U $var "$cmd"
         end
         __tmux_lives_write_fragment
     end
-    set -l current (__tmux_lives_key tmux_lives_launch '')
-    test -n "$current"; or set current none
-    echo "launch: $current"
+    set -l current (__tmux_lives_key $var '')
+    test -n "$current"; or set current $unset
+    echo "$name: $current"
+end
+
+function __tmux_lives_launch_cmd --description 'tmux-lives setup launch [<command>|off]: the app the chooser'"'"'s backtick key opens, a command that makes a tmux session named like its first word'
+    __tmux_lives_command_cmd launch none $argv
+end
+
+function __tmux_lives_continue_cmd --description 'tmux-lives setup continue [<command>|off]: the command typed to continue Claude in a folder (unset: must agree with __tcz_continue_default in tmux-categorize.fish)'
+    __tmux_lives_command_cmd continue 'claude --continue' $argv
 end
 
 function __tmux_lives_digest --description 'cksum over the given files (tmux-lives update change-detection)'
@@ -2382,7 +2398,7 @@ function __tmux_lives_update --description 'Update the tmux-lives plugin via fis
     rm -f $log
 end
 
-function tmux-lives --description 'tmux-lives: unified command — setup/update/new/attach/picker/fix/clear/close'
+function tmux-lives --description 'tmux-lives: unified command — setup/update/new/claude/attach/picker/fix/clear/close'
     set -l cmd $argv[1]
     switch "$cmd"
         case '' help -h --help
@@ -2393,6 +2409,8 @@ function tmux-lives --description 'tmux-lives: unified command — setup/update/
             __tmux_lives_attach $argv[2..]
         case new n
             __tmux_lives_new $argv[2..]
+        case claude
+            __tmux_lives_claude
         case close x q
             __tmux_lives_close
         case clear
@@ -2405,7 +2423,7 @@ function tmux-lives --description 'tmux-lives: unified command — setup/update/
             __tmux_categorize
         case setup
             __tmux_lives_setup_dispatch $argv[2..]
-        case install i verify v teardown keys auto color conf landing launch
+        case install i verify v teardown keys auto color conf landing launch continue
             # hidden shortcut: setup subcommands also work at top level (kept out of help)
             __tmux_lives_setup_dispatch $argv
         case '*'

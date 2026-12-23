@@ -714,6 +714,15 @@ set -g __tcz_tmux_g_launch cli
 for i in 1 2; __tcz_landing_paint 0 30 89 0 landing '' -- $BM > /dev/null; set -a lglrc $status; end
 t "paint: a frame that differs only in the app is painted; the same one again is not" "0 1 1" "$lglrc $(string match -q '*` cli*' -- (vis $__tcz_pe_prev[2]); and echo 1; or echo 0)"
 set -e __tcz_tmux_g_launch
+# So does the command that continues Claude, in the preview of a project's row.
+__tcz_landing_paint 3 30 100 0 landing '' -- $BM > /dev/null
+set -l lgc; for r in $__tcz_pe_prev; set -a lgc (string match -r '⏎ claude --continue' -- (vis "$r")); end
+set -g __tcz_tmux_g_continue cldc
+set -l lgcrc
+for i in 1 2; __tcz_landing_paint 3 30 100 0 landing '' -- $BM > /dev/null; set -a lgcrc $status; end
+for r in $__tcz_pe_prev; set -a lgc (string match -r '⏎ cldc' -- (vis "$r")); end
+t "paint: a frame that differs only in the continue command is painted; the same one again is not" "0 1|⏎ claude --continue ⏎ cldc" "$lgcrc|$lgc"
+set -e __tcz_tmux_g_continue
 # A search takes the legend's place. BM's rows: g1, g2, cp, pi.
 set -g __tcz_pe_prev; set -g __tcz_pe_force 1; set -e __tcz_lp_key
 set -g __tcz_lp_find ''; set -g __tcz_lp_hits
@@ -827,7 +836,15 @@ set -l li1 (__tcz_landing_info (printf '/p/x\tother\t0\t%s\tx · 2h' (math $lino
 set li1 (vis "$li1")
 t "landing_info: project shows its folder" 1 (string match -q '*/p/x*' -- "$li1"; and echo 1; or echo 0)
 t "landing_info: project shows its age" 1 (string match -q '*2h*' -- "$li1"; and echo 1; or echo 0)
-t "landing_info: project names both keys" 1 (string match -q '*--continue*--resume*' -- "$li1"; and echo 1; or echo 0)
+# What Enter types: the command set with setup continue (the option as a refresh reads it, in the per-pass memo).
+set -l lic
+for cmd in '' 'cldc --fast'
+    set -g __tcz_tmux_g_continue $cmd
+    set -l lil (__tcz_landing_info (printf '/p/x\tother\t0\t%s\tx · 2h' $linow) 40 8)
+    set -a lic (vis "$lil[5]") (vis "$lil[6]")
+end
+set -e __tcz_tmux_g_continue
+t "landing_info: a project names both keys: Enter types claude --continue, or the command set, and r claude --resume" " ⏎ claude --continue| r claude --resume| ⏎ cldc --fast| r claude --resume" (string join '|' -- $lic)
 set -l li4 (__tcz_landing_info (printf 'older\tolder\t0\t3\tolder (3)') 40 8)
 set li4 (vis "$li4")
 t "landing_info: the older row says how many, how old, and what Enter does" 1 (string match -q '*3 older projects*over 3w ago*show them*' -- "$li4"; and echo 1; or echo 0)

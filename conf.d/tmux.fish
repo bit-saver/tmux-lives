@@ -346,10 +346,30 @@ function __tmux_lives_new --description 'Create a new categorized session in the
     end
 end
 
+function __tmux_lives_claude --description 'Go to the session Claude runs in for this folder, or continue Claude here in a new one. tmux-lives claude'
+    if not command -q tmux
+        echo "tmux not installed" >&2
+        return 1
+    end
+    set -q TMUX; or __tmux_ensure_server
+    set -l id (fish --no-config $tmux_categorize_script claude-session $PWD)
+    if not string match -qr '^\$[0-9]+$' -- "$id"
+        echo "tmux-lives claude: could not create a session" >&2
+        return 1
+    end
+    if set -q TMUX
+        tmux switch-client -t "$id"
+        return
+    end
+    exec tmux -u attach-session -t "$id"
+end
+
 # ---- rename hooks (inside tmux only) ----
-function __tmux_rename_on_preexec --on-event fish_preexec --description 'Instant claude rename when you launch it'
+function __tmux_rename_on_preexec --on-event fish_preexec --description 'Instant claude rename when you launch it, with claude or with the command set with setup continue'
     set -q TMUX; or return 0
-    string match -qr '^\s*claude(\s|$)' -- "$argv[1]"; or return 0
+    if not string match -qr '^\s*claude(\s|$)' -- "$argv[1]"
+        test -n "$tmux_lives_continue"; and test "$(string trim -- "$argv[1]")" = "$tmux_lives_continue"; or return 0
+    end
     set -l raw (string match -r -- '--name\s+(.+)$' "$argv[1]")[2]
     # Drop trailing flags (" --resume", " -r") — same rule as __tcz_cmdline_name.
     set raw (string replace -r '(\s+--?\S+)+$' '' -- "$raw")

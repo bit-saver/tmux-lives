@@ -2,13 +2,15 @@
 # tmux-categorize: live-state session classification, naming, overview, menu, ghost-detach.
 # Runs under `fish --no-config` (fast, no conf.d side effects — safe inside tmux #()).
 # Spec: docs/superpowers/specs/2026-06-11-tmux-categorized-sessions-design.md
-# Subcommands: categorize | tick | overview | menu | open-switcher <client> | landing [switch <client> [--take]] | claim <pane> <raw> | ghosts <session> | switch <session> <client> | commandeer <client> <session> | slug <text...>
+# Subcommands: categorize | tick | overview | menu | open-switcher <client> | landing [switch <client> [--take]] | claim <pane> <raw> | ghosts <session> | switch <session> <client> | commandeer <client> <session> | claude-session <folder> | slug <text...>
 # Tests source this file with tmux_categorize_test set, which suppresses the dispatcher.
 
 # Shell list — MUST match __tmux_session_is_idle in conf.d/tmux.fish (test-enforced).
 set -g __tcz_shells fish bash sh zsh dash
 # Boring pager/tailer commands: don't count as "running" for naming purposes.
 set -g __tcz_boring tail less watch cat more bat
+# What continues Claude in a folder when setup continue names no command.
+set -g __tcz_continue_default 'claude --continue'
 set -g __tcz_self (path resolve (status filename))
 # The one place the landing pane's command is spelled. Its stderr goes nowhere:
 # the diff painter never repaints an unchanged row, so error text would stay on
@@ -1655,14 +1657,43 @@ function __tcz_claude_projects --description 'lines "folder\tdate" (epoch second
     printf '%s\n' $rows | sort -t\t -k2,2nr
 end
 
-function __tcz_claude_cwds --description 'lines: the cwd of every pane, across every session, currently running claude (ONE tmux list-panes -a call; the claude test is __tcz_pane_is_claude)'
+function __tcz_claude_cwds --description 'lines: "<session id>\t<cwd>" of every pane, across every session, currently running claude (ONE tmux list-panes -a call; the claude test is __tcz_pane_is_claude)'
     set -l TAB (printf '\t')
-    set -l fmt (printf '#{pane_current_command}\t#{pane_pid}\t#{pane_current_path}')
+    set -l fmt (printf '#{pane_current_command}\t#{pane_pid}\t#{session_id}\t#{pane_current_path}')
     for row in (tmux list-panes -a -F $fmt 2>/dev/null)
         set -l f (string split -m 2 $TAB -- $row)
         test (count $f) -eq 3; or continue
         __tcz_pane_is_claude "$f[1]" "$f[2]"; and echo $f[3]
     end
+end
+
+function __tcz_continue_cmd --description 'the command that continues Claude in a folder: the one named with setup continue, else __tcz_continue_default'
+    # Read live: the per-pass memo can hold tmux's escapes for a command.
+    set -l cmd (tmux show-options -gqv @tmux_lives_continue 2>/dev/null)
+    test -n "$cmd"; or set cmd $__tcz_continue_default
+    printf '%s\n' "$cmd"
+end
+
+function __tcz_claude_start --argument-names folder how --description 'start claude in a new session born in <folder>, typing the command that continues it there, or claude --resume when <how> is resume; print the session'"'"'s id, as the categorizer may rename it'
+    set -l id (tmux new-session -d -c "$folder" -P -F '#{session_id}' 2>/dev/null)
+    test -n "$id"; or return 1
+    # Read only now: where no server ran, the new session started one, and that loaded the option.
+    set -l cmd (__tcz_continue_cmd)
+    test "$how" = resume; and set cmd 'claude --resume'
+    # -l: a command named like a key (dc, home) is text too.
+    tmux send-keys -t $id -l -- "$cmd" \; send-keys -t $id Enter 2>/dev/null
+    echo $id
+end
+
+function __tcz_claude_session --argument-names folder --description 'print the id of the session claude runs in for exactly <folder> (claude keys its conversations by folder), else of a new one that continues it there; nothing (status 1) when neither can be'
+    # tmux reports resolved folders, and starts a session whose folder is missing in another one.
+    set folder (path resolve -- "$folder")
+    test -d "$folder"; or return 1
+    for row in (__tcz_claude_cwds)
+        set -l f (string split -m 1 \t -- $row)
+        test "$f[2]" = "$folder"; and echo $f[1]; and return
+    end
+    __tcz_claude_start "$folder"
 end
 
 function __tcz_age --argument-names secs --description 'pure: seconds -> a short relative-age token (now / Nm / Nh / Nd / Nw)'
@@ -1754,7 +1785,7 @@ function __tcz_landing_model --argument-names self --description '__tcz_landing_
             set -a grows (printf '%s\tgeneral\t%s\t%s\t%s' $f[1] $mark $f[4] "$f[5]")
         end
     end
-    for cwd in (__tcz_claude_cwds)
+    for cwd in (__tcz_claude_cwds | string split -m 1 -f2 $TAB)
         set -a busy (__tcz_landing_projects_at $cwd $known)
     end
     set -l after (__tcz_landing_older_after)
@@ -1804,7 +1835,7 @@ function __tcz_landing_model --argument-names self --description '__tcz_landing_
     test $nold -gt 0; and printf 'older\tolder\t0\t%s\t▸ older (%s)\n' $nold $nold
 end
 
-function __tcz_landing_rows --argument-names self --description '__tcz_landing_rows <self> [--open|--all] [-- <discovery rows>]: all that a refresh of the landing app needs, one item a line: the launch command (empty: none), the chooser rows (__tcz_landing_model), a --, the discovery rows -- those given, else read now.'
+function __tcz_landing_rows --argument-names self --description '__tcz_landing_rows <self> [--open|--all] [-- <discovery rows>]: all that a refresh of the landing app needs, one item a line: the launch and the continue command (empty: none set), the chooser rows (__tcz_landing_model), a --, the discovery rows -- those given, else read now.'
     set -l depth
     contains -- "$argv[2]" --open --all; and set depth $argv[2]
     set -l at (contains -i -- -- $argv)
@@ -1815,7 +1846,7 @@ function __tcz_landing_rows --argument-names self --description '__tcz_landing_r
         set disc (__tcz_claude_projects)
     end
     set -l model (__tcz_landing_model "$self" $depth -- $disc)
-    printf '%s\n' "$(__tcz_tmux_global launch)" $model -- $disc
+    printf '%s\n' "$(__tcz_tmux_global launch)" "$(__tcz_tmux_global continue)" $model -- $disc
 end
 
 function __tcz_landing_refresh --description '__tcz_landing_refresh <self> [--open|--all] [-- <discovery rows>]: run __tcz_landing_rows in a process of its own, in place of one still under way. Its lines are in the file __tcz_lr_file once that exists; with no such file and __tcz_lr_pid gone it failed. End it with __tcz_landing_refresh_end.'
@@ -1909,7 +1940,9 @@ function __tcz_landing_info --argument-names row w h --description 'the preview 
         string match -q -- "$HOME/*" $dir; and set dir "~"(string sub -s (math (string length -- $HOME) + 1) -- $dir)
         set -l age (__tcz_age (math (date +%s) - $f[4]))
         test "$age" = now; or set age "$age ago"
-        set lines '' " $dir" " $MUT""last conversation $age$RST" '' ' ⏎ claude --continue' ' r claude --resume'
+        set -l cmd (__tcz_tmux_global continue)
+        test -n "$cmd"; or set cmd $__tcz_continue_default
+        set lines '' " $dir" " $MUT""last conversation $age$RST" '' " ⏎ $cmd" ' r claude --resume'
     else if test "$f[2]" = older
         set -l noun projects
         test "$f[4]" = 1; and set noun project
@@ -1926,11 +1959,9 @@ function __tcz_landing_info --argument-names row w h --description 'the preview 
     end
 end
 
-function __tcz_landing_start --argument-names folder how client --description 'start claude --continue (or --resume) in a new session born in <folder> and move <client> there; the session is addressed by id because the categorizer may rename it'
-    test "$how" = resume; or set how continue
-    set -l id (tmux new-session -d -c "$folder" -P -F '#{session_id}' 2>/dev/null)
+function __tcz_landing_start --argument-names folder how client --description 'start claude in a new session born in <folder> (__tcz_claude_start: <how> is continue or resume) and move <client> there'
+    set -l id (__tcz_claude_start "$folder" $how)
     test -n "$id"; or return 1
-    tmux send-keys -t $id "claude --$how" Enter 2>/dev/null
     tmux switch-client -c "$client" -t $id 2>/dev/null; and return 0
     # The client is gone: do not leave an unwatched claude behind.
     tmux kill-session -t $id 2>/dev/null
@@ -1988,7 +2019,8 @@ function __tcz_landing_paint --description '__tcz_landing_paint <sel> <rows> <co
     set -q __tcz_lp_find; and set find "search $__tcz_lp_find"
     # From the refresh's own read of the options. Only its name is used: a command past its first word can hold tmux's escapes here.
     set -l launch (__tcz_tmux_global launch)
-    set -l key (string join \n -- $sel $rows $cols $hold "$mode" "$current" "$__tcz_lp_note" "$find" "$launch" $model $cap | string collect)
+    # The preview names the continue command.
+    set -l key (string join \n -- $sel $rows $cols $hold "$mode" "$current" "$__tcz_lp_note" "$find" "$launch" "$(__tcz_tmux_global continue)" $model $cap | string collect)
     if test "$__tcz_pe_force" != 1; and set -q __tcz_lp_key; and test "$key" = "$__tcz_lp_key"
         return 1
     end
@@ -2162,12 +2194,13 @@ function __tcz_landing --argument-names mode client --description 'the landing a
         end
         if set -l cut (contains -i -- -- $got)
             set pass (math "($pass + 1) % 10")
-            # The legend reads the launch command from the per-pass memo.
+            # The legend and the preview read these two commands from the per-pass memo.
             set -g __tcz_tmux_g_launch $got[1]
+            set -g __tcz_tmux_g_continue $got[2]
             set disc $got[(math $cut + 1)..]
             # The pointer follows its row (target and category) when rows shift.
             set -l keep (string replace -r '^([^\t]*\t[^\t]*)\t.*$' '$1' -- $model[(math $sel + 1)])
-            set model $got[1..$cut]; set -e model[1 -1]
+            set model $got[2..$cut]; set -e model[1 -1]
             set -l at (contains -i -- "$keep" (string replace -r '^([^\t]*\t[^\t]*)\t.*$' '$1' -- $model))
             # A live session to find by name: the switcher's current one when it opens, or the one under the
             # pointer when its category changed (claude started or exited there). A gray row can share its name.
@@ -5828,6 +5861,8 @@ function __tcz_main
             # pins $HOME, and it does so at its own call site — do not add an
             # argv passthrough here.
             __tcz_new_general
+        case claude-session
+            __tcz_claude_session $argv[2]
         case landing-new
             __tcz_landing_new $argv[2]
         case landing
@@ -5854,7 +5889,7 @@ function __tcz_main
         case status-right-install
             __tcz_status_right_install "$argv[2]"
         case '*'
-            echo "usage: tmux-categorize.fish categorize|tick|overview|menu|open-switcher|theme-picker|modal|modal-menu|scratch|scratch-resize|scratch-orient|scratch-kill|resize-enter|status-pos-toggle|status-vis-toggle|recolor|retitle|claim|ghosts|switch|commandeer|on-attach|slug|new-general|landing-new|landing|landing-rows|pane-died|landing-evict|session-close|claims-save|host-kind|status-format|status-right-install" >&2
+            echo "usage: tmux-categorize.fish categorize|tick|overview|menu|open-switcher|theme-picker|modal|modal-menu|scratch|scratch-resize|scratch-orient|scratch-kill|resize-enter|status-pos-toggle|status-vis-toggle|recolor|retitle|claim|ghosts|switch|commandeer|on-attach|slug|new-general|claude-session|landing-new|landing|landing-rows|pane-died|landing-evict|session-close|claims-save|host-kind|status-format|status-right-install" >&2
             return 1
     end
 end

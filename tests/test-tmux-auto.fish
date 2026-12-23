@@ -655,6 +655,98 @@ cleanup
 set -g tmux_categorize_script $__tac_cat_stub
 
 # ---------------------------------------------------------------------
+# claude: the categorizer names the session, by id; inside tmux the client goes there.
+set -g cc_dir (path resolve $TMUX_LIVES_TEST_UVARS)/cc
+mkdir -p $cc_dir/bin $cc_dir/here $cc_dir/new
+set -g tmux_categorize_script $cc_dir/cat.fish
+printf '#!/usr/bin/env fish\nstring join "|" -- $argv >> %s/calls\ncat %s/answer\n' $cc_dir $cc_dir > $tmux_categorize_script
+set -gx TMUX fake
+functions -c tmux __tl_tmux_bak
+function tmux  # intercept switch-client, as above
+    test "$argv[1]" = switch-client; and set -ga _sw_target "$argv[2..]"; and return 0
+    command tmux -L $sock -f /dev/null $argv
+end
+set -l cc_saved $PWD
+cd $cc_dir/here
+echo '$7' > $cc_dir/answer
+set -g _sw_target
+__tmux_lives_claude 2>/dev/null
+set -l cc_rc $status
+set -l cc_calls (cat $cc_dir/calls 2>/dev/null)
+t "claude: inside tmux the client goes to the session the categorizer named for this folder" "0|-t \$7|claude-session|$cc_dir/here" "$cc_rc|$_sw_target|$cc_calls"
+set -l cc_bad
+for answer in '' boom '$7x' '$'
+    echo -n $answer > $cc_dir/answer
+    set -g _sw_target
+    set -l err (__tmux_lives_claude 2>&1 >/dev/null)
+    set -a cc_bad "$status $err $(count $_sw_target)"
+end
+set -l cc_say '1 tmux-lives claude: could not create a session 0'
+t "claude: with no session id from the categorizer it says so, fails, and moves nobody" "$cc_say,$cc_say,$cc_say,$cc_say" (string join , -- $cc_bad)
+cd $cc_saved
+functions -e tmux; functions -c __tl_tmux_bak tmux; functions -e __tl_tmux_bak
+set -e _sw_target
+set -e TMUX
+
+# Outside tmux, for real: a shell on a terminal, with the real categorizer, becomes a client of the session.
+# - claude: a script of that name, whose process reads claude; first on the PATH of the server's shells too, so that no
+#   failure here can start the real one
+# - the session that is there already is neither the newest nor the first; in the other folder a new one is made
+printf '#!/bin/sh\ntouch %s/up\nwhile :; do sleep 1; done\n' $cc_dir > $cc_dir/bin/claude
+chmod +x $cc_dir/bin/claude
+printf '%s\n' "set -q TMUX; and exit 3" "source $plugindir/conf.d/tmux.fish" 'cd $argv[1]' __tmux_lives_claude > $cc_dir/shell.fish
+cleanup
+PATH="$cc_dir/bin:$(string join : $PATH)" tmux new-session -d -s aa -c $cc_dir/here
+tmux set -g default-command 'exec /bin/sh' \; set -g @tmux_lives_continue true
+tmux new-session -d -s cc -c $cc_dir/here $cc_dir/bin/claude
+tmux new-session -d -s zz -c $cc_dir
+set -l cc_id (tmux display-message -p -t =cc: '#{session_id}')
+for i in (seq 50); test -e $cc_dir/up; and break; sleep 0.1; end
+set -l cc_on
+for dir in here new
+    sleep 30 | env SHELL=/bin/sh TERM=xterm-256color tmux_categorize_script=$real_cat_path script -qec "fish --no-config $cc_dir/shell.fish $cc_dir/$dir" /dev/null >/dev/null 2>&1 &
+    set -l cc_pids (jobs -p)
+    set -l on
+    for i in (seq 80)
+        set on (tmux list-clients -F '#{session_id} #{session_path}' 2>/dev/null)
+        test -n "$on"; and break
+        sleep 0.1
+    end
+    set -a cc_on "$on" (tmux list-sessions | count)
+    for p in $cc_pids; kill $p 2>/dev/null; end
+    for i in (seq 30); test -z "$(tmux list-clients 2>/dev/null)"; and break; sleep 0.1; end
+end
+t "claude: outside tmux the shell becomes a client of the session claude runs in for its folder, or of a new one born there" "$cc_id $cc_dir/here 3 \$3 $cc_dir/new 4" "$cc_on"
+cleanup
+set -g tmux_categorize_script $__tac_cat_stub
+
+# ---------------------------------------------------------------------
+# preexec: a session is named at once when claude, or the set continue command, is typed in it.
+# Each case is its own pane; the claims run in the background, so they are read once those due are in.
+set -g tmux_categorize_script $cc_dir/claim.fish
+printf '#!/usr/bin/env fish\ntest "$argv[1]" = claim; and echo $argv[2] >> %s/claims\n' $cc_dir > $tmux_categorize_script
+set -gx TMUX fake
+set -l px_want
+set -l i 0
+for px in 'cldc|cldc|1' 'cldc|  cldc |1' 'cldc|cldc --x|0' 'cldc|ls|0' 'cldc|claude -r|1' 'a "b c"|a "b c"|1' '|cldc|0' '||0' '|claude|1' 'unset|cldc|0'
+    set i (math $i + 1)
+    set -l c (string split '|' -- $px)
+    set -g tmux_lives_continue "$c[1]"
+    test "$c[1]" = unset; and set -e tmux_lives_continue
+    test $c[3] = 1; and set -a px_want %$i
+    set -gx TMUX_PANE %$i
+    __tmux_rename_on_preexec "$c[2]"
+end
+for i in (seq 50); test (count (cat $cc_dir/claims 2>/dev/null)) -ge (count $px_want); and break; sleep 0.1; end
+sleep 0.5
+t "preexec: claude and the set command, blanks around it aside, claim the session; another line, or any with nothing set, does not" "$px_want" (sort -t % -k2n $cc_dir/claims | string join ' ')
+set -e tmux_lives_continue
+set -e TMUX_PANE
+set -e TMUX
+rm -rf $cc_dir; set -e cc_dir
+set -g tmux_categorize_script $__tac_cat_stub
+
+# ---------------------------------------------------------------------
 # close: kills the current session; outside tmux errors. Non-regression: run
 # with landing OFF, the direct-kill path these assertions describe. With the
 # default (on) close delegates to session-close (tested separately below).
@@ -977,7 +1069,7 @@ set -g ex_cat $ex_root/cat-stub.fish
 mkdir -p $ex_bin
 printf '#!/bin/sh\nIFS="|"\necho "$*" >> %s\nexit 0\n' $ex_log > $ex_bin/tmux
 chmod +x $ex_bin/tmux
-printf '#!/usr/bin/env fish\nswitch "$argv[1]"\n    case landing-new\n        switch "$TL_STUB_MODE"\n            case empty\n            case junk\n                echo boom\n            case \'*\'\n                echo _landing-7\n        end\n    case new-general\n        echo gen-4\nend\n' > $ex_cat
+printf '#!/usr/bin/env fish\nswitch "$argv[1]"\n    case landing-new\n        switch "$TL_STUB_MODE"\n            case empty\n            case junk\n                echo boom\n            case \'*\'\n                echo _landing-7\n        end\n    case new-general\n        echo gen-4\n    case claude-session\n        tmux $argv\n        echo \'$7\'\nend\n' > $ex_cat
 
 set -g __tac_frag $tmux_lives_fragment_file
 function __tac_exec --argument-names landing catscript mode --description '__tac_exec <landing: unset|on|off|..> <categorizer> <stub mode> <fn args...>: run the call in a child fish against the recorder tmux; print the last recorded tmux call'
@@ -1031,6 +1123,9 @@ t "picker outside tmux -t (landing on): legacy take-over, popup carries --take" 
 t "picker outside tmux -t (landing on): no landing was created" no (__tac_exec_log_landing)
 set -l p_take2 (__tac_exec on $ex_cat name __tmux_lives_picker --take)
 t "picker outside tmux --take (landing on): legacy take-over" 1 (string match -q -- "-u|attach-session|-d|-t|=gen-4|;|*landing switch '' --take" "$p_take2"; and echo 1; or echo 0)
+# claude: a server first (with the restore), then the session, then the attach, which takes it over from nobody.
+__tac_exec on $ex_cat name 'function __tmux_ensure_server; tmux ensure-server; end;' __tmux_lives_claude >/dev/null
+t "claude outside tmux: starts the server, asks for this folder's session, attaches it" "ensure-server claude-session|$PWD -u|attach-session|-t|\$7" (cat $ex_log | string join ' ')
 # M-3: no managed fragment (before setup install, or after teardown) means no
 # tick sweep and no pane-died respawn, so landing would leak: the legacy path.
 set -g __tac_frag $ex_root/no-such-fragment.conf
